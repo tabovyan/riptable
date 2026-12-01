@@ -687,7 +687,10 @@ dtype = {dtype}"""
     x = rt.FastArray(copy.copy(A_array))
     z = copy.copy(A_array)
 
-    roll_a = a.rolling(window).quantile(quantile=quantile, interpolation="midpoint")
+    # NOTE: the quantile value is passed positionally: pandas 3 renamed the
+    # `Rolling.quantile` keyword from `quantile` to `q`, while the positional
+    # argument works on all pandas versions.
+    roll_a = a.rolling(window).quantile(quantile, interpolation="midpoint")
     roll_x = x.rolling_quantile(q=quantile, window=window)
 
     assert_array_almost_equal(roll_a[0].values[window:], roll_x[window:], err_msg=err_msg())

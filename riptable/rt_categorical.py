@@ -1833,7 +1833,10 @@ class Categorical(GroupByOps, FastArray):
 
             # pandas invalid -1 turns into riptable invalid 0
             # just like regular int + categories, never change the order of pandas categories
-            categories = values.categories.values
+            # NOTE: as of pandas 3, `.values` on string categories returns a pyarrow-backed
+            # ExtensionArray instead of a numpy array; normalize to numpy so the Grouping
+            # constructor below sees the same shapes it did on earlier pandas versions.
+            categories = np.asarray(values.categories.values)
             if dtype is None:
                 newdt = int_dtype_from_len(len(categories))
                 index = np.add(values._codes, 1, dtype=newdt)

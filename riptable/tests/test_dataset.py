@@ -2003,7 +2003,12 @@ class TestDataset(unittest.TestCase):
             self.assertIsInstance(ds[key], check_type)
 
         for key in ["a", "b", "c", "f", "g", "i"]:
-            expected = df[key].values.astype(ds[key].dtype)
+            values = df[key].values
+            if values.dtype.kind == "M":
+                # Pandas 3 may use non-nanosecond datetime resolution, but
+                # DateTimeNano stores nanoseconds since epoch.
+                values = values.astype("datetime64[ns]")
+            expected = values.astype(ds[key].dtype)
             self.assertTrue((ds[key] == expected).all(), msg=key)
 
         self.assertTrue(ds["d"].dtype.char == "S")
@@ -2077,6 +2082,12 @@ class TestDataset(unittest.TestCase):
             # Timezone unaware pandas datetime should get converted to UTC in riptable
             if key == "G":
                 self.assertTrue((pd.DatetimeIndex(df[key]).tz_localize("UTC") == df2[key]).all())
+            elif df[key].dtype.name == "category":
+                # Pandas only compares categoricals with identical categories *and*
+                # ordered flag, but the roundtrip may normalize those (e.g. the
+                # ordered flag follows the sorted categories, or exotic modes are
+                # collapsed to single-key), so compare the values instead.
+                self.assertTrue((df[key].to_numpy() == df2[key].to_numpy()).all())
             else:
                 self.assertTrue((df[key] == df2[key]).all())
 
@@ -2088,6 +2099,68 @@ class TestDataset(unittest.TestCase):
         ds_from_pandas = Dataset.from_pandas(df)
         assert_array_equal(ds[k].as_singlekey().expand_array, ds_from_pandas[k].expand_array)
         assert_array_equal(ds[k].category_array, ds_from_pandas[k].category_array)
+
+    def test_to_from_pandas_categorical_roundtrip(self):
+        # Single-key categoricals must survive a riptable -> pandas -> riptable
+        # roundtrip with values, categories (including unused categories and
+        # invalids), and the ordered flag preserved. Base-0 categoricals are
+        # normalized to base 1, matching `Categorical.as_singlekey`.
+        single_key_cases = [
+            Categorical(["b", "b", "c", "a", "d"], ordered=False),
+            Categorical(["b", "b", "c", "a", "d"], ordered=True),
+            Categorical(["b", "b", "c", "a", "d"], ordered=False, base_index=0),
+            Categorical(FastArray([1, 1, 2]), FastArray(["a", "b", "c"])),
+            Categorical(FastArray([1, 0, 2]), FastArray(["a", "b"])),
+            Categorical(FastArray([1, 2, 3, 1]), FastArray([10, 20, 30])),
+            Categorical(FastArray([1, 2, 1]), FastArray([1.5, 2.5])),
+            Categorical(np.array([], dtype=np.int8), ["a", "b"]),
+            Categorical(np.array([0, 0], dtype=np.int8), ["a", "b"]),
+        ]
+        for i, cat in enumerate(single_key_cases):
+            with self.subTest(i=i):
+                df = Dataset({"c": cat}).to_pandas()
+                self.assertIsInstance(df["c"].dtype, pd.CategoricalDtype)
+                self.assertEqual(df["c"].cat.ordered, cat.ordered)
+                back = Dataset.from_pandas(df)["c"]
+                self.assertIsInstance(back, Categorical)
+                self.assertEqual(back.category_mode, cat.category_mode)
+                # Base-0 categoricals come back normalized to base 1.
+                self.assertEqual(back.base_index, 1)
+                self.assertEqual(back.ordered, cat.ordered)
+                assert_array_equal(back.category_array, cat.category_array)
+                assert_array_equal(back.expand_array, cat.expand_array)
+
+    def test_to_from_pandas_categorical_collapse(self):
+        # Dictionary/IntEnum/MultiKey categoricals have no pandas counterpart, so
+        # `to_pandas` collapses them to single-key categoricals with a warning.
+        # The collapsed values, categories, and ordered flag must still roundtrip.
+        from enum import IntEnum
+
+        class Fruit(IntEnum):
+            APPLE = 1
+            PEAR = 2
+            ORANGE = 5
+
+        country_map = {0: "USA", 2: "IRL", 4: "GBR", 8: "AUS", 16: "CHN", 32: "JPN"}
+        collapse_cases = [
+            Categorical([0, 2, 32], categories=country_map),
+            Categorical([1, 2, 5, 1], Fruit),
+            Categorical([arange(4), FastArray(["a", "b", "a", "b"])]),
+        ]
+        for i, cat in enumerate(collapse_cases):
+            with self.subTest(i=i):
+                expected = cat.as_singlekey()
+                with pytest.warns(UserWarning, match="converted from"):
+                    df = Dataset({"c": cat}).to_pandas()
+                self.assertIsInstance(df["c"].dtype, pd.CategoricalDtype)
+                self.assertEqual(df["c"].cat.ordered, expected.ordered)
+                back = Dataset.from_pandas(df)["c"]
+                self.assertIsInstance(back, Categorical)
+                self.assertEqual(back.category_mode, CategoryMode.StringArray)
+                self.assertEqual(back.base_index, 1)
+                self.assertEqual(back.ordered, expected.ordered)
+                assert_array_equal(back.category_array, expected.category_array)
+                assert_array_equal(back.expand_array, expected.expand_array)
 
     def test_from_pandas_num_string(self):
         dates = ["20190101", "20190101"]

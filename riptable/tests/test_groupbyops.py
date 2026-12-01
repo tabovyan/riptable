@@ -236,7 +236,17 @@ class GroupByOps_Test(unittest.TestCase):
                 self.assertTrue(bool(np.all(d[colname] == idx)))
 
 
+# NOTE: pytest>=9 no longer accepts a bare generator/iterator as `parametrize`
+# argvalues (it warns, and this repo escalates warnings to errors); return a
+# list so collection works on all pytest versions. The generated values are
+# unchanged and still seeded deterministically.
 def quantile_params_generator(dtypes, max_N, windowed, with_cats, with_nans, with_infs, seed, scrunity_level=1):
+    return list(
+        _quantile_params_generator(dtypes, max_N, windowed, with_cats, with_nans, with_infs, seed, scrunity_level)
+    )
+
+
+def _quantile_params_generator(dtypes, max_N, windowed, with_cats, with_nans, with_infs, seed, scrunity_level=1):
     rng = default_rng(seed)
 
     for dtype in dtypes:
@@ -1226,7 +1236,9 @@ limit = {limit}"""
 
     @pytest.mark.parametrize(
         "N, N_cat, nan_fraction, types, limit, fill_val",
-        fills_params_generator(),
+        # NOTE: pytest>=9 no longer accepts a bare generator as `parametrize`
+        # argvalues; materialize it so collection works on all pytest versions.
+        list(fills_params_generator()),
     )
     def test_groupbyops_fills(self, N, N_cat, nan_fraction, types, limit, fill_val):
         this_seed = N * N_cat * int(nan_fraction * 1000) % 10_000

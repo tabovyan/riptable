@@ -3165,6 +3165,10 @@ class Dataset(Struct):
         and emit a warning. Although the column values will be respected, the underlying category codes will be remapped
         as a single key categorical.
 
+        Single-key categoricals roundtrip through :meth:`riptable.Dataset.from_pandas`
+        preserving values, categories (including unused categories and invalids), and
+        the ``ordered`` flag; base-0 categoricals are normalized to base 1.
+
         See Also
         --------
         riptable.Dataset.from_pandas

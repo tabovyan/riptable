@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+import warnings
 from enum import IntEnum
 
 import numba as nb
@@ -1727,6 +1728,26 @@ class TestCategorical(unittest.TestCase):
         c = Categorical(pdc)
         assert c.category_array.dtype.char == "U"
 
+    def test_ctor_pandas_ordered_cat(self):
+        # Ordered pandas categoricals keep their codes, categories, and ordered
+        # flag when constructed directly (including pandas NaN -> invalid).
+        pd_c = pd.Categorical.from_codes(
+            np.array([1, 0, -1, 2], dtype=np.int8), categories=["x", "y", "z"], ordered=True
+        )
+        c = Categorical(pd_c)
+        assert c.ordered
+        assert c.category_mode == CategoryMode.StringArray
+        assert_array_equal(c.category_array, Categorical([2, 1, 0, 3], ["x", "y", "z"]).category_array)
+        assert_array_equal(np.asarray(c), np.array([2, 1, 0, 3]))
+
+        pd_c = pd.Categorical.from_codes(
+            np.array([1, 0, -1, 2], dtype=np.int8), categories=["y", "x", "z"], ordered=False
+        )
+        c = Categorical(pd_c)
+        assert not c.ordered
+        assert_array_equal(c.category_array, Categorical([2, 1, 0, 3], ["y", "x", "z"]).category_array)
+        assert_array_equal(np.asarray(c), np.array([2, 1, 0, 3]))
+
     def test_empty_init(self):
         with pytest.raises(ValueError):
             c = Categorical({})
@@ -3185,7 +3206,12 @@ def test_categorical_convert(values):
     categories = list(set(values))
     # pd_c is a pandas Categorical with a missing category.
     # pandas Categorical will designate the values with a missing category by -1.
-    pd_c = pd.Categorical(values, categories=categories[:-1])
+    # NOTE: constructing a pandas Categorical with values missing from its
+    # categories is deprecated as of pandas 3 (warns); the -1 codes it produces
+    # are exactly what this test exercises, so ignore that warning here.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        pd_c = pd.Categorical(values, categories=categories[:-1])
 
     # The output of categorical_convert, when applied to a pandas Categorical, can be used to
     # construct a riptable Categorical. We test that this handles missing categories correctly.

@@ -146,7 +146,15 @@ def pandas_series_to_riptable(series: Union["pd.Series", "pd.Categorical"], tz: 
             _tz = str(dtype.tz)
         except AttributeError:
             _tz = tz
-        return TypeRegister.DateTimeNano(np.asarray(series, dtype="i8"), from_tz="UTC", to_tz=_tz)
+        values = series.array
+        if getattr(values, "unit", "ns") != "ns":
+            # Pandas 3 defaults datetime data to non-nanosecond resolution (e.g. us),
+            # but DateTimeNano stores nanoseconds since epoch. Older pandas versions
+            # only support nanoseconds, so this normalization never runs there.
+            values = np.asarray(values.as_unit("ns"), dtype="i8")
+        else:
+            values = np.asarray(series, dtype="i8")
+        return TypeRegister.DateTimeNano(values, from_tz="UTC", to_tz=_tz)
     elif dtype_kind == "m":
         arr = TypeRegister.FastArray(series, dtype="i8")
         arr = TypeRegister.TimeSpan(arr)
@@ -205,7 +213,9 @@ def fastarray_to_pandas_series(
         base_index = 0 if arr.base_index is None else arr.base_index
         codes = np.asarray(arr) - base_index
         categories = _to_unicode_if_string(arr.category_array) if unicode else arr.category_array
-        out = pd.Series(pd.Categorical.from_codes(codes, categories=categories))
+        # Carry the ordered flag so `Dataset.from_pandas` roundtrips preserve it
+        # (riptable `ordered` means the categories are sorted, which pandas honors).
+        out = pd.Series(pd.Categorical.from_codes(codes, categories=categories, ordered=bool(arr.ordered)))
     elif isinstance(arr, TypeRegister.DateTimeNano):
         utc_datetime = pd.DatetimeIndex(arr._np, tz="UTC")
         tz_datetime = utc_datetime.tz_convert(arr._timezone._to_tz)
