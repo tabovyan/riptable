@@ -3160,24 +3160,49 @@ class Dataset(Struct):
 
         Notes
         -----
-        As of Pandas v1.1.0 ``pandas.Categorical`` does not handle riptable ``CategoryMode``s for ``Dictionary``,
-        ``MultiKey``, nor ``IntEnum``. Converting a Categorical of these category modes will result in loss of information
-        and emit a warning. Although the column values will be respected, the underlying category codes will be remapped
-        as a single key categorical.
+        ``pandas.Categorical`` does not natively handle riptable ``CategoryMode``s for ``Dictionary``,
+        ``MultiKey``, nor ``IntEnum``. Converting a Categorical of these category modes emits a warning
+        and stores a single-key representation in pandas. The original mode (plus ``base_index`` /
+        ``ordered``) is stashed in ``DataFrame.attrs`` so that ``Dataset.from_pandas`` can reconstruct
+        the original Categorical on roundtrip ``riptable -> pandas -> riptable``.
 
         See Also
         --------
         riptable.Dataset.from_pandas
         """
         import pandas as pd
-        from .Utils.pandas_utils import fastarray_to_pandas_series
+        from .Utils.pandas_utils import (
+            _RIPTABLE_CATEGORICALS_DF_KEY,
+            _get_categorical_metadata,
+            fastarray_to_pandas_series,
+        )
 
-        return pd.DataFrame(
+        df = pd.DataFrame(
             {
                 key: fastarray_to_pandas_series(col, use_nullable=use_nullable, unicode=unicode)
                 for key, col in self.items()
             }
         )
+        # Preserve categorical metadata for roundtrip (pandas has fewer concepts).
+        # DataFrame dict ctor drops Series.attrs, so stash per-column metadata in
+        # DataFrame.attrs for Dataset.from_pandas to reconstruct Dictionary /
+        # IntEnum / MultiKey modes plus base_index / ordered.
+        try:
+            from .rt_enum import CategoryMode as _CategoryMode  # local to avoid cycles
+            from .rt_categorical import Categorical as _Categorical
+
+            cat_meta = {}
+            for key, col in self.items():
+                if isinstance(col, _Categorical):
+                    try:
+                        cat_meta[key] = _get_categorical_metadata(col)
+                    except Exception:
+                        continue
+            if cat_meta:
+                df.attrs[_RIPTABLE_CATEGORICALS_DF_KEY] = cat_meta
+        except Exception:
+            pass
+        return df
 
     def as_pandas_df(self):
         """
@@ -3234,7 +3259,11 @@ class Dataset(Struct):
         Dataset.to_pandas
         """
         import pandas as pd
-        from .Utils.pandas_utils import pandas_series_to_riptable
+        from .Utils.pandas_utils import (
+            _RIPTABLE_CATEGORICAL_SER_KEY,
+            _RIPTABLE_CATEGORICALS_DF_KEY,
+            pandas_series_to_riptable,
+        )
 
         if preserve_index is None:
             index = df.index
@@ -3243,9 +3272,38 @@ class Dataset(Struct):
             )
             preserve_index = not has_default_index
         if preserve_index:
+            # reset_index preserves DataFrame.attrs (including our categorical metadata).
             df = df.reset_index()
+        # Per-column categorical metadata stashed by to_pandas (DataFrame.attrs).
+        # DataFrame dict ctor drops Series.attrs, so we re-attach here before conversion.
+        try:
+            df_meta = df.attrs.get(_RIPTABLE_CATEGORICALS_DF_KEY, {}) or {}
+        except Exception:
+            df_meta = {}
+        # Also handle single-column DataFrames created via Series.to_frame(),
+        # which propagates Series.attrs to DataFrame.attrs directly.
+        try:
+            single_meta = df.attrs.get(_RIPTABLE_CATEGORICAL_SER_KEY)
+        except Exception:
+            single_meta = None
         data = {}
         for key, col in df.items():
+            meta = df_meta.get(key)
+            if meta is None and single_meta is not None and len(df.columns) == 1:
+                meta = single_meta
+            if meta is None:
+                # Fall back to Series.attrs (preserved in some constructions like to_frame).
+                try:
+                    meta = col.attrs.get(_RIPTABLE_CATEGORICAL_SER_KEY)
+                except Exception:
+                    meta = None
+            if meta is not None:
+                try:
+                    # Copy to avoid mutating the original DataFrame's Series attrs.
+                    col = col.copy(deep=False)
+                    col.attrs[_RIPTABLE_CATEGORICAL_SER_KEY] = meta
+                except Exception:
+                    pass
             data[key] = pandas_series_to_riptable(col, tz=tz)
 
         return cls(data)

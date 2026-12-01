@@ -740,6 +740,22 @@ class Grouping:
             # return dict and length of the array(s)
             # --------
             def object_to_string(arr, unicode: bool):
+                # Pandas 3: arr may be an ExtensionArray (e.g., StringArray) rather than ndarray.
+                # Convert to numpy first for compatibility.
+                if not isinstance(arr, np.ndarray):
+                    if hasattr(arr, "to_numpy"):
+                        try:
+                            arr = arr.to_numpy()
+                        except Exception:
+                            try:
+                                arr = np.asarray(arr)
+                            except Exception:
+                                pass
+                    else:
+                        try:
+                            arr = np.asarray(arr)
+                        except Exception:
+                            pass
                 if isinstance(arr, np.ndarray) and arr.dtype.char == "O":
                     if unicode:
                         try:

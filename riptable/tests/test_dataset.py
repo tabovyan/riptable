@@ -2003,7 +2003,14 @@ class TestDataset(unittest.TestCase):
             self.assertIsInstance(ds[key], check_type)
 
         for key in ["a", "b", "c", "f", "g", "i"]:
-            expected = df[key].values.astype(ds[key].dtype)
+            if key == "f":
+                # Pandas 3 defaults to us/ms/s units; convert to ns for DateTimeNano (always ns).
+                expected = df[key].values.astype("datetime64[ns]").astype(ds[key].dtype)
+            elif key == "g":
+                # Pandas 3 defaults to us/ms/s units; convert to ns for TimeSpan (always ns).
+                expected = df[key].values.astype("timedelta64[ns]").astype(ds[key].dtype)
+            else:
+                expected = df[key].values.astype(ds[key].dtype)
             self.assertTrue((ds[key] == expected).all(), msg=key)
 
         self.assertTrue(ds["d"].dtype.char == "S")
@@ -2086,7 +2093,11 @@ class TestDataset(unittest.TestCase):
         ds = Dataset({k: Categorical([0, 2, 32], categories=country_map)})
         df = ds.to_pandas()
         ds_from_pandas = Dataset.from_pandas(df)
-        assert_array_equal(ds[k].as_singlekey().expand_array, ds_from_pandas[k].expand_array)
+        # With preservation, from_pandas keeps Dictionary mode whose expand_array
+        # is ints; compare via as_singlekey for a fair strings comparison.
+        assert_array_equal(
+            ds[k].as_singlekey().expand_array, ds_from_pandas[k].as_singlekey().expand_array
+        )
         assert_array_equal(ds[k].category_array, ds_from_pandas[k].category_array)
 
     def test_from_pandas_num_string(self):
@@ -2601,10 +2612,72 @@ def test_dataset_to_dataframe_roundtripping(categorical):
     ds = Dataset({k: categorical})
     df = ds.to_pandas()
     ds_from_pandas = Dataset.from_pandas(df)
-    assert_array_equal(ds[k].as_singlekey().expand_array, ds_from_pandas[k].expand_array)
+    # Compare via as_singlekey so both lossy (old) and preserving (new) roundtrips pass.
+    # With preservation, from_pandas keeps MultiKey mode whose expand_array is 2D,
+    # so use as_singlekey on both sides for a fair 1D comparison.
+    assert_array_equal(
+        ds[k].as_singlekey().expand_array, ds_from_pandas[k].as_singlekey().expand_array
+    )
     # add support for checking category arrays of multikey categoricals
     if categorical.category_mode != CategoryMode.MultiKey:
         assert_array_equal(ds[k].category_array, ds_from_pandas[k].category_array)
+
+
+def test_dataset_to_dataframe_roundtrip_preserves_category_mode():
+    """Roundtrip riptable -> pandas -> riptable must preserve Categorical mode,
+    base_index and ordered, not just values. Pandas has fewer concepts (only
+    single-key list), so Dictionary/IntEnum/MultiKey plus base_index/ordered are
+    stashed in DataFrame.attrs for reconstruction."""
+    from enum import IntEnum
+
+    class MyEnum(IntEnum):
+        a = 0
+        b = 1
+        c = 2
+
+    country_map = {0: "USA", 2: "IRL", 4: "GBR", 8: "AUS", 16: "CHN", 32: "JPN"}
+
+    cases = {
+        "str_base1": Categorical(["b", "a", "b", "c"]),
+        "str_base0": Categorical(["b", "a", "b", "c"], base_index=0),
+        "str_unordered": Categorical(["b", "a", "b", "c"], ordered=False),
+        "num": Categorical([1, 2, 1, 3]),
+        "dict": Categorical([0, 2, 32, 0], country_map),
+        "enum": Categorical([0, 1, 2, 0], MyEnum),
+        "multikey": Categorical([FastArray(["a", "b", "a", "b"]), FastArray([1, 2, 1, 2])]),
+    }
+
+    for name, cat in cases.items():
+        ds = Dataset({"c": cat})
+        df = ds.to_pandas()
+        # Pandas representation is always single-key categorical.
+        assert str(df["c"].dtype) == "category", name
+        ds2 = Dataset.from_pandas(df)
+        cat2 = ds2["c"]
+        assert isinstance(cat2, Categorical), name
+        # Mode, base_index and ordered must survive roundtrip.
+        assert cat2.category_mode == cat.category_mode, f"{name}: {cat2.category_mode} != {cat.category_mode}"
+        assert cat2.base_index == cat.base_index, f"{name}: {cat2.base_index} != {cat.base_index}"
+        assert bool(cat2.ordered) == bool(cat.ordered), f"{name}: {cat2.ordered} != {cat.ordered}"
+        # Values must match (via singlekey expand for dict/enum/multikey).
+        assert_array_equal(
+            cat.as_singlekey().expand_array, cat2.as_singlekey().expand_array, err_msg=name
+        )
+        if cat.category_mode != CategoryMode.MultiKey:
+            assert_array_equal(cat.category_array, cat2.category_array, err_msg=name)
+
+    # Series-level roundtrip (fastarray_to_pandas_series -> pandas_series_to_riptable)
+    # must also preserve mode via Series.attrs.
+    from riptable.Utils.pandas_utils import fastarray_to_pandas_series, pandas_series_to_riptable
+
+    for name, cat in cases.items():
+        s = fastarray_to_pandas_series(cat)
+        cat2 = pandas_series_to_riptable(s)
+        assert isinstance(cat2, Categorical), f"series {name}"
+        assert cat2.category_mode == cat.category_mode, f"series {name}"
+        assert_array_equal(
+            cat.as_singlekey().expand_array, cat2.as_singlekey().expand_array, err_msg=f"series {name}"
+        )
 
 
 if __name__ == "__main__":

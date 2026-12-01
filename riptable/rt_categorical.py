@@ -153,8 +153,26 @@ def categorical_convert(v: "pd.Categorical", base_index: int = 0) -> Tuple[FastA
     >>> test=Categorical(p)
     Categorical([(0, 3], (0, 3], (0, 3], (3, 6], (3, 6], (3, 6], (6, 7], nan, nan, nan])
     """
-    int_array = FastArray(v._codes)
-    string_array = make_string_array(v.categories._values)
+    # Pandas 3: _codes and categories._values may be ExtensionArrays (e.g., StringArray).
+    # Convert to numpy first for compatibility.
+    _codes = v._codes
+    if hasattr(_codes, "to_numpy"):
+        try:
+            _codes = _codes.to_numpy()
+        except Exception:
+            _codes = np.asarray(_codes)
+    else:
+        _codes = np.asarray(_codes)
+    int_array = FastArray(_codes)
+    _cat_values = v.categories._values if hasattr(v.categories, "_values") else v.categories.values
+    if hasattr(_cat_values, "to_numpy"):
+        try:
+            _cat_values = _cat_values.to_numpy()
+        except Exception:
+            _cat_values = np.asarray(_cat_values)
+    else:
+        _cat_values = np.asarray(_cat_values)
+    string_array = make_string_array(_cat_values)
 
     # invalid indices will be converted to zero invalid
     # this will always get hit
@@ -1833,12 +1851,30 @@ class Categorical(GroupByOps, FastArray):
 
             # pandas invalid -1 turns into riptable invalid 0
             # just like regular int + categories, never change the order of pandas categories
-            categories = values.categories.values
+            # Pandas 3: categories.values may be an ExtensionArray (e.g., StringArray),
+            # convert to numpy for compatibility.
+            _cats = values.categories
+            if hasattr(_cats, "to_numpy"):
+                try:
+                    categories = _cats.to_numpy()
+                except Exception:
+                    categories = np.asarray(_cats)
+            else:
+                categories = np.asarray(_cats)
+            # _codes may also be an ExtensionArray in some pandas versions.
+            _codes = values._codes
+            if hasattr(_codes, "to_numpy"):
+                try:
+                    _codes = _codes.to_numpy()
+                except Exception:
+                    _codes = np.asarray(_codes)
+            else:
+                _codes = np.asarray(_codes)
             if dtype is None:
                 newdt = int_dtype_from_len(len(categories))
-                index = np.add(values._codes, 1, dtype=newdt)
+                index = np.add(_codes, 1, dtype=newdt)
             else:
-                index = values._codes + 1
+                index = _codes + 1
 
             ordered = values.ordered
 
