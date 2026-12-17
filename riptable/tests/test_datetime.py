@@ -2658,37 +2658,14 @@ class DateTime_Test(unittest.TestCase):
         df = pd.DataFrame({"pdt": pdt, "dummy": 1})
         df = df.set_index("pdt")
 
-        rule = "1H"
-        pd_result = df.resample(rule).count().index.values.view(np.int64)
-        rt_result = dtn.resample(rule)
-        self.assertTrue(
-            bool(np.all(pd_result == rt_result)),
-            msg=f"Failed to resample with rule {rule}",
-        )
-
-        rule = "30T"
-        pd_result = df.resample(rule).count().index.values.view(np.int64)
-        rt_result = dtn.resample(rule)
-        self.assertTrue(
-            bool(np.all(pd_result == rt_result)),
-            msg=f"Failed to resample with rule {rule}",
-        )
-
-        rule = "S"
-        pd_result = df.resample(rule).count().index.values.view(np.int64)
-        rt_result = dtn.resample(rule)
-        self.assertTrue(
-            bool(np.all(pd_result == rt_result)),
-            msg=f"Failed to resample with rule {rule}",
-        )
-
-        rule = "1H"
-        pd_result = df.resample(rule).count().index.values.view(np.int64)
-        rt_result = dtn.resample(rule)
-        self.assertTrue(
-            bool(np.all(pd_result == rt_result)),
-            msg=f"Failed to resample with rule {rule}",
-        )
+        # riptable rule -> equivalent pandas rule ("H", "T", "S" aliases were removed in pandas 3)
+        for rule, pd_rule in [("1H", "60min"), ("30T", "30min"), ("S", "1s"), ("1H", "60min")]:
+            pd_result = df.resample(pd_rule).count().index.values.view(np.int64)
+            rt_result = dtn.resample(rule)
+            self.assertTrue(
+                bool(np.all(pd_result == rt_result)),
+                msg=f"Failed to resample with rule {rule}",
+            )
 
     def test_resample_mod(self):
         dtn = DateTimeNano(

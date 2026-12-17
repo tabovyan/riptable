@@ -633,6 +633,9 @@ class Dataset(Struct):
             # series column (added with underlying array)
             elif hasattr(col, "values"):
                 col = col.values
+                if isinstance(col, np.ndarray) and not col.flags.writeable:
+                    # pandas >= 3 (copy-on-write) returns read-only views
+                    col = col.copy()
             else:
                 raise TypeError(f"Cannot initialize column of type {type(col)}")
             # col = self._possibly_convert(k, col, unicode=unicode)
@@ -3139,8 +3142,8 @@ class Dataset(Struct):
     def to_pandas(self, unicode: bool = True, use_nullable: bool = True) -> "pd.DataFrame":
         """
         Create a pandas DataFrame from this riptable.Dataset.
-        Will attempt to preserve single-key categoricals, otherwise will appear as
-        an index array. Any byte strings will be converted to unicode unless unicode=False.
+        Categoricals of every ``CategoryMode`` are converted to pandas categoricals.
+        Any byte strings will be converted to unicode unless unicode=False.
 
         Parameters
         ----------
@@ -3153,31 +3156,40 @@ class Dataset(Struct):
         -------
         pandas.DataFrame
 
-        Raises
-        ------
-        NotImplementedError
-            If a ``CategoryMode`` is not handled for a given column.
-
         Notes
         -----
-        As of Pandas v1.1.0 ``pandas.Categorical`` does not handle riptable ``CategoryMode``s for ``Dictionary``,
-        ``MultiKey``, nor ``IntEnum``. Converting a Categorical of these category modes will result in loss of information
-        and emit a warning. Although the column values will be respected, the underlying category codes will be remapped
-        as a single key categorical.
+        pandas has a single categorical concept, so riptable ``Categorical`` columns are mapped as follows:
+
+        - ``StringArray`` / ``NumericArray``: categories are kept as-is, Filtered values become NaN.
+        - ``Dictionary`` / ``IntEnum``: the mapping names become the categories, values not in the mapping become NaN.
+        - ``MultiKey``: categories are tuples of the key values.
+        - ``Categorical.ordered`` maps to ``pandas.Categorical.ordered``.
+
+        The remaining riptable state (category mode, mapping codes, base index, codes dtype, byte vs. unicode
+        categories, key names, display sort, invalid category) is stored in ``DataFrame.attrs['riptable']``,
+        which pandas propagates to columns and through most operations. `Dataset.from_pandas` uses it to restore
+        the original Categoricals. The metadata is ignored for a column whose categories were changed in pandas.
 
         See Also
         --------
         riptable.Dataset.from_pandas
         """
         import pandas as pd
-        from .Utils.pandas_utils import fastarray_to_pandas_series
+        from .Utils.pandas_utils import _RT_ATTRS_KEY, _RT_META_VERSION, fastarray_to_pandas_series
 
-        return pd.DataFrame(
-            {
-                key: fastarray_to_pandas_series(col, use_nullable=use_nullable, unicode=unicode)
-                for key, col in self.items()
-            }
-        )
+        columns = {}
+        cat_meta = {}
+        for key, col in self.items():
+            series = fastarray_to_pandas_series(col, use_nullable=use_nullable, unicode=unicode)
+            rt_attrs = series.attrs.pop(_RT_ATTRS_KEY, None)
+            if rt_attrs is not None:
+                cat_meta[key] = rt_attrs["categorical"]
+            columns[key] = series
+
+        df = pd.DataFrame(columns)
+        if cat_meta:
+            df.attrs[_RT_ATTRS_KEY] = {"version": _RT_META_VERSION, "columns": cat_meta}
+        return df
 
     def as_pandas_df(self):
         """
@@ -3208,6 +3220,9 @@ class Dataset(Struct):
         """
         Creates a riptable Dataset from a pandas DataFrame. Pandas categoricals
         and datetime arrays are converted to their riptable counterparts.
+        Categoricals created by `Dataset.to_pandas` are restored to their original
+        riptable form (category mode, mapping, base index, etc.) using the metadata in
+        ``DataFrame.attrs['riptable']``; tuple categories become multikey Categoricals.
         Any timezone-unaware datetime arrays (or those using a timezone not
         recognized by riptable) are localized to the timezone specified by the
         tz parameter.

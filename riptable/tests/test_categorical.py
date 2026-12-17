@@ -3185,7 +3185,8 @@ def test_categorical_convert(values):
     categories = list(set(values))
     # pd_c is a pandas Categorical with a missing category.
     # pandas Categorical will designate the values with a missing category by -1.
-    pd_c = pd.Categorical(values, categories=categories[:-1])
+    # (set_categories: constructing with values not in `categories` is deprecated in pandas 3)
+    pd_c = pd.Categorical(values).set_categories(categories[:-1])
 
     # The output of categorical_convert, when applied to a pandas Categorical, can be used to
     # construct a riptable Categorical. We test that this handles missing categories correctly.
@@ -3218,7 +3219,7 @@ def test_categorical_convert_xfail(values):
     categories = list(set(values))
     # pd_c is a pandas Categorical with a missing category.
     # pandas Categorical will designate the values with a missing category by -1.
-    pd_c = pd.Categorical(values, categories=categories[:-1])
+    pd_c = pd.Categorical(values).set_categories(categories[:-1])
 
     rt_values, rt_categories = rt.categorical_convert(pd_c)
     cat = rt.Categorical(rt_values, categories=rt_categories)

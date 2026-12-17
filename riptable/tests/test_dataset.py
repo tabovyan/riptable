@@ -2003,7 +2003,11 @@ class TestDataset(unittest.TestCase):
             self.assertIsInstance(ds[key], check_type)
 
         for key in ["a", "b", "c", "f", "g", "i"]:
-            expected = df[key].values.astype(ds[key].dtype)
+            values = df[key].values
+            if values.dtype.kind in "mM":
+                # riptable always uses nanoseconds; pandas 3 may infer other resolutions
+                values = values.astype(f"{values.dtype.kind}8[ns]")
+            expected = values.astype(ds[key].dtype)
             self.assertTrue((ds[key] == expected).all(), msg=key)
 
         self.assertTrue(ds["d"].dtype.char == "S")
@@ -2085,8 +2089,12 @@ class TestDataset(unittest.TestCase):
         k = "dict_cat"
         ds = Dataset({k: Categorical([0, 2, 32], categories=country_map)})
         df = ds.to_pandas()
+        assert df[k].cat.categories.tolist() == list(country_map.values())
         ds_from_pandas = Dataset.from_pandas(df)
-        assert_array_equal(ds[k].as_singlekey().expand_array, ds_from_pandas[k].expand_array)
+        assert ds_from_pandas[k].category_mode == CategoryMode.Dictionary
+        assert ds_from_pandas[k].category_mapping == country_map
+        assert_array_equal(ds[k]._fa, ds_from_pandas[k]._fa)
+        assert_array_equal(ds[k].expand_array, ds_from_pandas[k].expand_array)
         assert_array_equal(ds[k].category_array, ds_from_pandas[k].category_array)
 
     def test_from_pandas_num_string(self):
@@ -2601,10 +2609,24 @@ def test_dataset_to_dataframe_roundtripping(categorical):
     ds = Dataset({k: categorical})
     df = ds.to_pandas()
     ds_from_pandas = Dataset.from_pandas(df)
-    assert_array_equal(ds[k].as_singlekey().expand_array, ds_from_pandas[k].expand_array)
-    # add support for checking category arrays of multikey categoricals
-    if categorical.category_mode != CategoryMode.MultiKey:
-        assert_array_equal(ds[k].category_array, ds_from_pandas[k].category_array)
+    expected, actual = ds[k], ds_from_pandas[k]
+    # the original categorical is restored, in all category modes
+    assert actual.category_mode == expected.category_mode
+    assert actual.base_index == expected.base_index
+    assert_array_equal(actual._fa, expected._fa)
+    assert actual._fa.dtype == expected._fa.dtype
+    if expected.isenum:
+        assert actual.category_mapping == expected.category_mapping
+    else:
+        assert list(actual.category_dict) == list(expected.category_dict)
+        for exp_arr, act_arr in zip(expected.category_dict.values(), actual.category_dict.values()):
+            assert_array_equal(act_arr, exp_arr)
+            assert act_arr.dtype == exp_arr.dtype
+    if expected.ismultikey:
+        for exp_arr, act_arr in zip(expected.expand_array, actual.expand_array):
+            assert_array_equal(act_arr, exp_arr)
+    else:
+        assert_array_equal(actual.expand_array, expected.expand_array)
 
 
 if __name__ == "__main__":

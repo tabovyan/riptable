@@ -5566,8 +5566,12 @@ class FastArray(np.ndarray):
         import pandas as pd
 
         series = pd.Series(self)
-        result = series.apply(func, convert_dtype=convert_dtype, args=args, **kwds)
-        return result.values
+        if not convert_dtype:
+            # Series.apply(convert_dtype=...) was removed in pandas 3; this is the documented replacement.
+            series = series.astype(object)
+        result = series.apply(func, args=args, **kwds)
+        # to_numpy(): pandas >= 3 may return an extension array (e.g. `str` dtype) from .values
+        return result.to_numpy()
 
     # -----------------------------------------------------------
     @cached_weakref_property

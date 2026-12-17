@@ -237,6 +237,11 @@ class GroupByOps_Test(unittest.TestCase):
 
 
 def quantile_params_generator(dtypes, max_N, windowed, with_cats, with_nans, with_infs, seed, scrunity_level=1):
+    # a list, not a generator: pytest >= 9 rejects non-Collection iterables in parametrize
+    return list(_quantile_params_iter(dtypes, max_N, windowed, with_cats, with_nans, with_infs, seed, scrunity_level))
+
+
+def _quantile_params_iter(dtypes, max_N, windowed, with_cats, with_nans, with_infs, seed, scrunity_level=1):
     rng = default_rng(seed)
 
     for dtype in dtypes:
@@ -324,6 +329,11 @@ def quantile_params_generator(dtypes, max_N, windowed, with_cats, with_nans, wit
 
 
 def fills_params_generator():
+    # a list, not a generator: pytest >= 9 rejects non-Collection iterables in parametrize
+    return list(_fills_params_iter())
+
+
+def _fills_params_iter():
     float_types = [np.float32, np.float64]
     integral_types = [
         np.int8,
