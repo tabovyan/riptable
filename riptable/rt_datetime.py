@@ -4481,9 +4481,9 @@ class DateTimeNano(DateTimeBase, TimeStampBase, DateTimeCommon):
                 elif isinstance(start_date, Date):
                     if len(start_date) == len(arr):
                         # user has passed in multiple start dates
-                        start_date = start_date._fa * NANOS_PER_DAY
+                        start_date = start_date._fa.astype(np.int64) * NANOS_PER_DAY
                     elif len(start_date) == 1:
-                        start_date = start_date[0] * NANOS_PER_DAY
+                        start_date = np.int64(start_date[0]) * NANOS_PER_DAY
                     else:
                         raise ValueError(
                             f"start_date Date array must be either length 1 or the same length as arr. Got arr of length {len(arr)} and start_date of length {len(start_date)}."
@@ -4796,7 +4796,7 @@ class DateTimeNano(DateTimeBase, TimeStampBase, DateTimeCommon):
         inv_mask = self.isnan()
         arr = self._timezone.fix_dst(self._fa)
         arr = arr.astype("datetime64[ns]")
-        putmask(arr, inv_mask, np.datetime64("nat"))
+        putmask(arr, inv_mask, np.datetime64("nat", "ns"))
         return arr.astype("S")
 
     @property

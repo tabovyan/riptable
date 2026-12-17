@@ -392,7 +392,7 @@ def test_riptable_autocomplete_equivalent_to_ipython_without_ordering(
         (_RT_DATA_TABLE[6], "s.epsilon.theta."),
     ],
 )
-def test_monkey_patch_complete_match_ordering(rt_data: Union[Dataset, Multiset, Struct], text: str):
+def test_custom_matcher_complete_match_ordering(rt_data: Union[Dataset, Multiset, Struct], text: str):
     # 1) Keys are expected to be in sorted order.
     enable_custom_attribute_completion()
 
@@ -414,9 +414,9 @@ def test_monkey_patch_complete_match_ordering(rt_data: Union[Dataset, Multiset, 
         expected_matches.extend(sorted(rt_data.keys()))
 
     for expected_index, expected_match in enumerate(expected_matches):
-        # Match will be namespace name dot key, attribute, or method name.
-        # E.g., given namespace name `d` and key `alpha` completion matches will contain the value `d.alpha`.
-        expected_match: str = text + expected_match
+        # Matches are the fragment being replaced, so given `d.` and key
+        # `alpha` the match is `.alpha`, not the whole line `d.alpha`.
+        expected_match: str = "." + expected_match
         assert expected_index == matches.index(
             expected_match
         ), f"expected match {expected_match} in completion result position {expected_index}\nwanted keys {expected_matches}\ngot matches {matches}"

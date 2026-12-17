@@ -304,6 +304,10 @@ class GroupByKeys:
                 bin = column[index]
                 if isinstance(bin, bytes):
                     bin = bytes.decode(bin)
+                elif isinstance(bin, np.generic):
+                    # NumPy 2 reprs scalars as np.int64(10), which would end
+                    # up in multi-key column names.
+                    bin = bin.item()
                 result_bins.append(bin)
             if len(result_bins) == 1:
                 return result_bins[0]

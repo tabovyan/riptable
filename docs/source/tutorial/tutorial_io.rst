@@ -284,7 +284,7 @@ Missing Data <tutorial_missing_data.rst>`__ for guidance::
 The DataFrame dtypes before conversion::
 
     >>> df.dtypes
-    Time          datetime64[ns]
+    Time          datetime64[us]
     Symbol              category
     Exchange            category
     TradeSize              int32
@@ -304,7 +304,7 @@ Use ``from_pandas()`` to convert to a Dataset::
     4   20191114 00:00:00.000000000   IBM      NYSE              10         1.10
 
 Note: You can also convert a Pandas DataFrame in the Dataset
-constructor, but only if the DataFrame has no null values::
+constructor, which uses the same conversion::
 
     >>> ds = rt.Dataset(df)
 
@@ -337,6 +337,18 @@ Use ``to_pandas()`` to convert the Dataset back to a Pandas DataFrame::
     TradeSize                   Int32
     TradePrice                float64
     dtype: object
+
+Categoricals keep more than their labels. Pandas has one categorical
+concept where Riptable has string, numeric, dictionary (including
+``IntEnum``) and multi-key modes, a base index, and a filtered bin, so
+``to_pandas()`` writes a native Pandas categorical -- labels for a
+dictionary, tuples for a multi-key -- and puts the categorical schema,
+never the rows, in ``df.attrs["riptable"]``. ``from_pandas()`` reads the
+rows from the DataFrame and the schema from the attrs, so filtering,
+sorting, renaming and reordering categories in Pandas all come back as
+the categorical they started as. Attrs survive most Pandas operations,
+pickle, parquet and feather, but not CSV; without them a categorical
+still converts, as the plain Pandas categorical it is.
 
 Convert Dates to/from Matlab (and Other Libraries)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

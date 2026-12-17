@@ -4,6 +4,7 @@ __all__ = [
     "GB_FUNCTIONS",
     "MATH_OPERATION",
     "INVALID_DICT",
+    "DTYPE_BY_NUM",
     "TIMEWINDOW_FUNCTIONS",
     "NumpyCharTypes",
     "REDUCE_FUNCTIONS",
@@ -68,6 +69,14 @@ if TYPE_CHECKING:
     from .rt_struct import Struct
     from .rt_timezone import Calendar, TimeZone
 
+
+# dtype.num -> dtype, for SDS files, which store the number. NumPy 2 removed
+# np.sctypeDict; the numbers themselves did not change.
+DTYPE_BY_NUM = {}
+for _char in np.typecodes["All"]:
+    _dtype = np.dtype(_char)
+    DTYPE_BY_NUM.setdefault(_dtype.num, _dtype)
+del _char, _dtype
 
 # common strings used to indicate special columns or items
 INVALID_SHORT_NAME: str = "Inv"

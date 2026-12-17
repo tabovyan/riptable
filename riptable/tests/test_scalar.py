@@ -1,7 +1,7 @@
 """Test around scalar constructors and scalar methods."""
 import numpy as np
 import pytest
-from numpy.testing import assert_almost_equal, assert_warns
+from numpy.testing import assert_almost_equal
 
 import riptable as rt
 
@@ -37,4 +37,5 @@ class TestScalarConstructor(object):
         ],
     )
     def test_overflow_warning(self, scalar_ctor, numeric_string):
-        assert_warns(RuntimeWarning, getattr(np, scalar_ctor), numeric_string)
+        with pytest.warns(RuntimeWarning):
+            getattr(np, scalar_ctor)(numeric_string)

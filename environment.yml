@@ -5,11 +5,11 @@ channels:
 dependencies:
   - python>=3.11
   - typing-extensions>=4.9.0
-  - numpy
+  - numpy>=1.26,<2
   - scipy
   - numba
   - python-dateutil
-  - pandas
+  - pandas>=3.0,<4.0
   - pre-commit
   - black
   - flake8

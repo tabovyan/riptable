@@ -2002,9 +2002,12 @@ class TestDataset(unittest.TestCase):
         for key in df:
             self.assertIsInstance(ds[key], check_type)
 
-        for key in ["a", "b", "c", "f", "g", "i"]:
+        for key in ["a", "b", "c", "i"]:
             expected = df[key].values.astype(ds[key].dtype)
             self.assertTrue((ds[key] == expected).all(), msg=key)
+        # Pandas 3 holds these in us, riptable in ns.
+        for key in ["f", "g"]:
+            self.assertTrue((np.asarray(ds[key]) == df[key].array.as_unit("ns").asi8).all(), msg=key)
 
         self.assertTrue(ds["d"].dtype.char == "S")
         self.assertTrue(ds["e"].dtype == float)
@@ -2086,7 +2089,10 @@ class TestDataset(unittest.TestCase):
         ds = Dataset({k: Categorical([0, 2, 32], categories=country_map)})
         df = ds.to_pandas()
         ds_from_pandas = Dataset.from_pandas(df)
-        assert_array_equal(ds[k].as_singlekey().expand_array, ds_from_pandas[k].expand_array)
+        # The mapping itself comes back, not a single-key remapping of it.
+        assert ds_from_pandas[k].category_mode == CategoryMode.Dictionary
+        assert ds_from_pandas[k].category_mapping == country_map
+        assert_array_equal(ds_from_pandas[k]._fa, ds[k]._fa)
         assert_array_equal(ds[k].category_array, ds_from_pandas[k].category_array)
 
     def test_from_pandas_num_string(self):
@@ -2189,7 +2195,7 @@ class TestDataset(unittest.TestCase):
         expected_arr = ds["a"].strftime(fmt_string)
         arr = df["a"].dt.strftime(fmt_string)
         assert_array_equal(arr, expected_arr)
-        assert not isinstance(df["a"].values, rt.FastArray)
+        assert not isinstance(df["a"].array, rt.FastArray)
 
     def test_as_pandas_df_warn(self):
         ds = Dataset({"a": [1, 2, 3]})
@@ -2601,10 +2607,18 @@ def test_dataset_to_dataframe_roundtripping(categorical):
     ds = Dataset({k: categorical})
     df = ds.to_pandas()
     ds_from_pandas = Dataset.from_pandas(df)
-    assert_array_equal(ds[k].as_singlekey().expand_array, ds_from_pandas[k].expand_array)
-    # add support for checking category arrays of multikey categoricals
-    if categorical.category_mode != CategoryMode.MultiKey:
-        assert_array_equal(ds[k].category_array, ds_from_pandas[k].category_array)
+    # Exact, multi-key included: see test_pandas_categorical_roundtrip.py.
+    back = ds_from_pandas[k]
+    assert back.category_mode == categorical.category_mode
+    assert back.base_index == categorical.base_index
+    assert back.dtype == categorical.dtype
+    assert_array_equal(back._fa, categorical._fa)
+    if categorical.category_mode == CategoryMode.MultiKey:
+        assert list(back.category_dict) == list(categorical.category_dict)
+        for key, arr in categorical.category_dict.items():
+            assert_array_equal(back.category_dict[key], arr)
+    else:
+        assert_array_equal(ds[k].category_array, back.category_array)
 
 
 if __name__ == "__main__":

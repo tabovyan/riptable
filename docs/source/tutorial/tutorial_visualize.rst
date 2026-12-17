@@ -85,7 +85,7 @@ your Dataset for the rendering::
     >>> def color_smaller_red(val):
     ...     color = 'red' if type(val)==float and val < 100 else 'gray'
     ...     return 'color: %s' % color
-    >>> ds.to_pandas().head(10).style.applymap(color_smaller_red)
+    >>> ds.to_pandas().head(10).style.map(color_smaller_red)
 
 .. raw:: html
 

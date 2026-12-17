@@ -220,11 +220,11 @@ in the index/codes array.
 This is similar to how Pandas works, except that Pandas uses -1 for its NaN index::
 
     >>> import pandas as pd
-    >>> pdc = pd.Categorical(["a", "a", "z", "b", "c"], ["a", "b", "c"])
+    >>> pdc = pd.Categorical.from_codes([0, 0, -1, 1, 2], categories=["a", "b", "c"])
     >>> pdc
     ['a', 'a', NaN, 'b', 'c']
-    Categories (3, object): ['a', 'b', 'c']
-    >>> pdc._codes
+    Categories (3, str): ['a', 'b', 'c']
+    >>> pdc.codes
     array([ 0,  0, -1,  1,  2], dtype=int8)
     >>> pd.Series([1, 1, 1, 1, 1]).groupby(pdc).count()
     a    2

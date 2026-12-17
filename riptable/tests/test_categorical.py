@@ -3183,9 +3183,12 @@ def test_multikey_categorical_unique():
 @pytest.mark.parametrize("values", [list_bytes, list_unicode, list_true_unicode])
 def test_categorical_convert(values):
     categories = list(set(values))
-    # pd_c is a pandas Categorical with a missing category.
-    # pandas Categorical will designate the values with a missing category by -1.
-    pd_c = pd.Categorical(values, categories=categories[:-1])
+    # pd_c is a pandas Categorical with a missing category, designated -1.
+    # Constructing it from values outside the categories is deprecated in
+    # pandas 3, so give it the codes.
+    pd_c = pd.Categorical.from_codes(
+        [categories[:-1].index(v) if v in categories[:-1] else -1 for v in values], categories=categories[:-1]
+    )
 
     # The output of categorical_convert, when applied to a pandas Categorical, can be used to
     # construct a riptable Categorical. We test that this handles missing categories correctly.
@@ -3216,9 +3219,12 @@ def test_categorical_convert(values):
 )
 def test_categorical_convert_xfail(values):
     categories = list(set(values))
-    # pd_c is a pandas Categorical with a missing category.
-    # pandas Categorical will designate the values with a missing category by -1.
-    pd_c = pd.Categorical(values, categories=categories[:-1])
+    # pd_c is a pandas Categorical with a missing category, designated -1.
+    # Constructing it from values outside the categories is deprecated in
+    # pandas 3, so give it the codes.
+    pd_c = pd.Categorical.from_codes(
+        [categories[:-1].index(v) if v in categories[:-1] else -1 for v in values], categories=categories[:-1]
+    )
 
     rt_values, rt_categories = rt.categorical_convert(pd_c)
     cat = rt.Categorical(rt_values, categories=rt_categories)

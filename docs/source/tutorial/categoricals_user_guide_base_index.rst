@@ -42,10 +42,10 @@ Matlab also reserves 0 for invalid values, so a Categorical created with
 Same with a Categorical converted from Pandas::
 
     >>> import pandas as pd
-    >>> pdc = pd.Categorical(["a", "a", "z", "b", "c"], categories=cats)
+    >>> pdc = pd.Categorical.from_codes([0, 0, -1, 1, 2], categories=cats)
     >>> pdc
-    ['a', 'a', NaN, 'b', 'c']
-    Categories (3, object): ['a', 'b', 'c']
+    [b'a', b'a', NaN, b'b', b'c']
+    Categories (3, object): [b'a', b'b', b'c']
     >>> rt.Categorical(pdc)
     Categorical([a, a, Filtered, b, c]) Length: 5
       FastArray([1, 1, 0, 2, 3], dtype=int8) Base Index: 1

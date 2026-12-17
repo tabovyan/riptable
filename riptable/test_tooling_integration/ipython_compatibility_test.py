@@ -157,7 +157,7 @@ class TestCompleter(unittest.TestCase):
 
         ip = get_ipython()
         # Test some random unicode symbols
-        keys = random.sample(latex_symbols.keys(), 10)
+        keys = random.sample(sorted(latex_symbols), 10)
         for k in keys:
             text, matches = ip.complete(k)
             nt.assert_equal(len(matches), 1)
@@ -172,8 +172,6 @@ class TestCompleter(unittest.TestCase):
         nt.assert_in("\\alpha", matches)
         nt.assert_in("\\aleph", matches)
 
-    @pytest.mark.xfail(reason="RIP-318 - AssertionError: 0 != 1")
-    @pytest.mark.skipif(is_running_in_teamcity(), reason="Please remove alongside xfail removal.")
     def test_back_latex_completion(self):
         ip = get_ipython()
 
@@ -182,8 +180,6 @@ class TestCompleter(unittest.TestCase):
         nt.assert_equal(len(matches), 1)
         nt.assert_equal(matches[0], "\\beta")
 
-    @pytest.mark.xfail(reason="RIP-318 - AssertionError: 0 != 1")
-    @pytest.mark.skipif(is_running_in_teamcity(), reason="Please remove alongside xfail removal.")
     def test_back_unicode_completion(self):
         ip = get_ipython()
 
@@ -191,8 +187,6 @@ class TestCompleter(unittest.TestCase):
         nt.assert_equal(len(matches), 1)
         nt.assert_equal(matches[0], "\\ROMAN NUMERAL FIVE")
 
-    @pytest.mark.xfail(reason="RIP-318 - AssertionError: 0 != 1")
-    @pytest.mark.skipif(is_running_in_teamcity(), reason="Please remove alongside xfail removal.")
     def test_forward_unicode_completion(self):
         ip = get_ipython()
 
@@ -292,17 +286,17 @@ class TestCompleter(unittest.TestCase):
 
             # Single quote matches embedded single quote
             text = "open('foo"
-            c = ip.Completer._complete(cursor_line=0, cursor_pos=len(text), full_text=text)[1]
+            c = ip.Completer.complete(line_buffer=text)[1]
             nt.assert_equal(c, [escaped])
 
             # Double quote requires no escape
             text = 'open("foo'
-            c = ip.Completer._complete(cursor_line=0, cursor_pos=len(text), full_text=text)[1]
+            c = ip.Completer.complete(line_buffer=text)[1]
             nt.assert_equal(c, [name])
 
             # No quote requires an escape
             text = "%ls foo"
-            c = ip.Completer._complete(cursor_line=0, cursor_pos=len(text), full_text=text)[1]
+            c = ip.Completer.complete(line_buffer=text)[1]
             nt.assert_equal(c, [escaped])
 
     @pytest.mark.xfail(reason="RIP-318 - assert ['TestClass.T...TestClass.a1'] == ['TestClass.a', 'TestClass.a1']")
@@ -349,16 +343,11 @@ class TestCompleter(unittest.TestCase):
                 ip.Completer.use_jedi = False
                 assert_not_in(Completion(l, l, comp), completions, reason)
 
-        import jedi
-
-        jedi_version = tuple(int(i) for i in jedi.__version__.split(".")[:3])
-        if jedi_version > (0, 10):
-            yield _test_complete, "jedi >0.9 should complete and not crash", "a=1;a.", "real"
-        yield _test_complete, "can infer first argument", 'a=(1,"foo");a[0].', "real"
-        yield _test_complete, "can infer second argument", 'a=(1,"foo");a[1].', "capitalize"
-        yield _test_complete, "cover duplicate completions", "im", "import", 0, 2
-
-        yield _test_not_complete, "does not mix types", 'a=(1,"foo");a[0].', "capitalize"
+        _test_complete("jedi should complete and not crash", "a=1;a.", "real")
+        _test_complete("can infer first argument", 'a=(1,"foo");a[0].', "real")
+        _test_complete("can infer second argument", 'a=(1,"foo");a[1].', "capitalize")
+        _test_complete("cover duplicate completions", "im", "import", 0, 2)
+        _test_not_complete("does not mix types", 'a=(1,"foo");a[0].', "capitalize")
 
     def test_completion_have_signature(self):
         """
@@ -420,12 +409,16 @@ class TestCompleter(unittest.TestCase):
                     completions = ip.Completer.completions(line, cursor_pos)
                 nt.assert_in(completion, completions)
 
+        # Matches are the fragment being replaced now, not the whole line.
         with provisionalcompleter():
-            yield _, "a[0].", 5, "a[0].real", "Should have completed on a[0].: %s", Completion(5, 5, "real")
-            yield _, "a[0].r", 6, "a[0].real", "Should have completed on a[0].r: %s", Completion(5, 6, "real")
-
-            yield _, "a[0].from_", 10, "a[0].from_bytes", "Should have completed on a[0].from_: %s", Completion(
-                5, 10, "from_bytes"
+            _("a[0].", 5, ".real", "Should have completed on a[0].: %s", Completion(5, 5, "real"))
+            _("a[0].r", 6, ".real", "Should have completed on a[0].r: %s", Completion(5, 6, "real"))
+            _(
+                "a[0].from_",
+                10,
+                ".from_bytes",
+                "Should have completed on a[0].from_: %s",
+                Completion(5, 10, "from_bytes"),
             )
 
     #    @pytest.mark.xfail(reason="RIP-318 - requires traitlets module")
@@ -628,17 +621,17 @@ class TestCompleter(unittest.TestCase):
         s, matches = c.complete(None, "colo")
         nt.assert_in("%colors", matches)
         s, matches = c.complete(None, "colo")
-        nt.assert_not_in("NoColor", matches)
+        nt.assert_not_in("nocolor", matches)
         s, matches = c.complete(None, "%colors")  # No trailing space
-        nt.assert_not_in("NoColor", matches)
+        nt.assert_not_in("nocolor", matches)
         s, matches = c.complete(None, "colors ")
-        nt.assert_in("NoColor", matches)
+        nt.assert_in("nocolor", matches)
         s, matches = c.complete(None, "%colors ")
-        nt.assert_in("NoColor", matches)
-        s, matches = c.complete(None, "colors NoCo")
-        nt.assert_list_equal(["NoColor"], matches)
-        s, matches = c.complete(None, "%colors NoCo")
-        nt.assert_list_equal(["NoColor"], matches)
+        nt.assert_in("nocolor", matches)
+        s, matches = c.complete(None, "colors noco")
+        nt.assert_list_equal(["nocolor"], matches)
+        s, matches = c.complete(None, "%colors noco")
+        nt.assert_list_equal(["nocolor"], matches)
 
     def test_match_dict_keys(self):
         """
@@ -646,19 +639,21 @@ class TestCompleter(unittest.TestCase):
         expected, and does not crash
         """
         delims = " \t\n`!@#$^&*()=+[{]}\\|;:'\",<>?"
-
         keys = ["foo", b"far"]
-        assert match_dict_keys(keys, "b'", delims=delims) == ("'", 2, ["far"])
-        assert match_dict_keys(keys, "b'f", delims=delims) == ("'", 2, ["far"])
-        assert match_dict_keys(keys, 'b"', delims=delims) == ('"', 2, ["far"])
-        assert match_dict_keys(keys, 'b"f', delims=delims) == ('"', 2, ["far"])
 
-        assert match_dict_keys(keys, "'", delims=delims) == ("'", 1, ["foo"])
-        assert match_dict_keys(keys, "'f", delims=delims) == ("'", 1, ["foo"])
-        assert match_dict_keys(keys, '"', delims=delims) == ('"', 1, ["foo"])
-        assert match_dict_keys(keys, '"f', delims=delims) == ('"', 1, ["foo"])
-
-        match_dict_keys
+        # The third item is a dict of key to _DictKeyState now, not a list.
+        for text, quote, length, expected in [
+            ("b'", "'", 2, ["far"]),
+            ("b'f", "'", 2, ["far"]),
+            ('b"', '"', 2, ["far"]),
+            ('b"f', '"', 2, ["far"]),
+            ("'", "'", 1, ["foo"]),
+            ("'f", "'", 1, ["foo"]),
+            ('"', '"', 1, ["foo"]),
+            ('"f', '"', 1, ["foo"]),
+        ]:
+            found_quote, found_length, matches = match_dict_keys(keys, text, delims=delims)
+            assert (found_quote, found_length, list(matches)) == (quote, length, expected)
 
     def test_dict_key_completion_string(self):
         """Test dictionary key completion for string keys"""

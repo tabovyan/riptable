@@ -810,22 +810,25 @@ def autocomplete(hook: bool = True, jedi: bool = None, greedy: bool = None):
                     # indicate we crashed so user can report
                     jtypes = meta.get("_jupyter_types_experimental", None)
                     msg = "CRASHRIPTABLE"
-                    jtypes.insert(0, {"start": 0, "end": 0, "text": msg, "type": f"{e}"})
+                    if jtypes is not None:
+                        jtypes.insert(0, {"start": 0, "end": 0, "text": msg, "type": f"{e}"})
                     result["matches"].insert(0, msg)
 
         return result
 
     # ---- start of main code for autocomplete --------
     import IPython
-    from ipykernel import ipkernel
 
-    _ipcompleter = IPython.get_ipython().Completer
-    Hooker._ipcompleter = _ipcompleter
+    try:
+        from ipykernel import ipkernel
+    except ImportError:
+        ipkernel = None  # console only; there is no kernel to hook
 
-    # check version, we only support 7
-    version = IPython.version_info[0]
-    if version != 7:
+    shell = IPython.get_ipython()
+    if shell is None:
         return
+    _ipcompleter = shell.Completer
+    Hooker._ipcompleter = _ipcompleter
 
     # caller may optionally set jedi or greedy
     if jedi is True or jedi is False:
@@ -835,7 +838,7 @@ def autocomplete(hook: bool = True, jedi: bool = None, greedy: bool = None):
 
     if hook:
         # for jupyter lab
-        if Hooker._orig_do_complete is None:
+        if ipkernel is not None and Hooker._orig_do_complete is None:
             Hooker._orig_do_complete = ipkernel.IPythonKernel.do_complete
             setattr(ipkernel.IPythonKernel, "do_complete", _riptable_do_complete)
 
@@ -846,7 +849,7 @@ def autocomplete(hook: bool = True, jedi: bool = None, greedy: bool = None):
             setattr(Hooker._putils, "_deduplicate_completions", _riptable_deduplicate_completions)
     else:
         # unhook ------
-        if Hooker._orig_do_complete is not None:
+        if ipkernel is not None and Hooker._orig_do_complete is not None:
             setattr(ipkernel.IPythonKernel, "do_complete", Hooker._orig_do_complete)
             Hooker._orig_do_complete = None
 

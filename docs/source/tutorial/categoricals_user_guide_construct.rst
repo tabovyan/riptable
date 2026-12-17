@@ -248,10 +248,10 @@ Categoricals created from Pandas Categoricals must have a base-1 index to preser
 invalid values. The invalid values become Filtered::
 
     >>> import pandas as pd
-    >>> pdc = pd.Categorical(["a", "a", "z", "b", "c"], ["c", "b", "a"])
+    >>> pdc = pd.Categorical.from_codes([2, 2, -1, 1, 0], categories=["c", "b", "a"])
     >>> pdc
     ['a', 'a', NaN, 'b', 'c']
-    Categories (3, object): ['c', 'b', 'a']
+    Categories (3, str): ['c', 'b', 'a']
 
     >>> rt.Categorical(pdc)
     Categorical([a, a, Filtered, b, c]) Length: 5

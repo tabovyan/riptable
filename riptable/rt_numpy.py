@@ -2171,7 +2171,7 @@ def groupbylex(list_arrays, filter=None, cutoffs=None, base_index: int = 1, rec:
         if len(list_arrays) > 1:
             # make a record array for greater comparison speed
             # TODO: future optimization - rotate in parallel
-            value_array = np.core.records.fromarrays(list_arrays)
+            value_array = np.rec.fromarrays(list_arrays)
 
             if rec:
                 # user can also specify to sort with all arrays lumped together
@@ -2203,7 +2203,7 @@ def groupbylex(list_arrays, filter=None, cutoffs=None, base_index: int = 1, rec:
 
         # make a record array if we did not already because GroupFromLexSort can only handle that
         if isinstance(value_array, list):
-            value_array = np.core.records.fromarrays(list_arrays)
+            value_array = np.rec.fromarrays(list_arrays)
         retval = rc.GroupFromLexSort(iGroup, value_array, cutoffs=cutoffs, base_index=base_index)
 
         if len(retval) == 3:

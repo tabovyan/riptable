@@ -408,7 +408,7 @@ results are perhaps not quite what we expect::
     -   -------   -----
     0   aaa        1.00
     1   bbb        0.00
-    2   nan         nan
+    2               nan
 
 As you can see, the Boolean column became a column of floating-point
 values with an ``rt.nan``. If we try to recast the values, we get an
@@ -420,17 +420,18 @@ unexpected result::
     -   -------   -----
     0   aaa        True
     1   bbb       False
-    2   nan        True
+    2              True
 
-As for the “nan” in the Strings column, it is a string literal::
+The missing string is Riptable's invalid string, ``b''`` -- not the
+literal ``"nan"`` or ``"<NA>"`` that casting a Pandas 3 ``str`` column
+straight to bytes would produce::
 
     >>> ds.Strings
-    FastArray([b'aaa', b'bbb', b'nan'], dtype='|S3')
+    FastArray([b'aaa', b'bbb', b''], dtype='|S3')
 
-One way to avoid getting the string literal is to replace the missing
-value in Pandas (with a space, for example). Another way to deal with
-these values is to create a Boolean column that’s True if the Pandas
-object is a ``NaN``, then use that column as a mask array.
+A Pandas ``boolean`` column containing ``<NA>`` is an error rather than a
+float column, because Riptable booleans have no invalid value. Convert it
+to a categorical or a nullable integer in Pandas first.
 
 **Riptable NaN values**
 

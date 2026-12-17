@@ -295,8 +295,9 @@ except ModuleNotFoundError:
     ipconfig = None
 
 if ipconfig is not None:
-    # turn greedy on for better autocompletions on riptable classes
-    ipconfig.Completer.greedy = True
+    # Greedy completion is not forced on: modern IPython's dict-key matcher
+    # does not need it for cat['...'], and greedy splitting breaks function
+    # keyword completion (myfunc(1,b<tab> completes nothing).
 
     # as of Dec 16, 2019 we let user control jedi
     # if jedi is False, then _def_complete will be called

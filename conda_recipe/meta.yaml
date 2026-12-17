@@ -16,9 +16,9 @@ requirements:
     - setuptools_scm
   run:
     - ansi2html >=1.5.2
-    - numpy >=1.23
+    - numpy >=1.26,<2 # see pyproject.toml
     - numba >=0.56.2
-    - pandas >=1.0,<3.0
+    - pandas >=3.0,<4.0
     - python
     - python-dateutil
     - riptide_cpp >=1.19.0,<2 # run with any (compatible) version in this range

@@ -519,11 +519,12 @@ class Dataset(Struct):
             # check for pandas without importing
             pd_opt = sys.modules.get("pandas", None)
 
-            # pandas Series containing Categorical
+            # A pandas Series or Categorical, which may carry the schema
+            # to_pandas() left in its attrs.
             if pd_opt and isinstance(v, (pd_opt.Series, pd_opt.Categorical)):
                 from .Utils.pandas_utils import pandas_series_to_riptable
 
-                v = pandas_series_to_riptable(v)
+                v = pandas_series_to_riptable(v, unicode=unicode)
 
             elif not isinstance(v, list):
                 # convert scalar to list then to array
@@ -566,6 +567,15 @@ class Dataset(Struct):
                 # perhaps see if we can find the same name?
                 raise TypeError(f"Cannot determine which column of Dataset to add to the Dataset column {name!r}.")
             return self._check_addtype(name, value)
+
+        # A pandas column is converted properly rather than through numpy,
+        # which would turn a categorical into its labels and a timezone-aware
+        # datetime into objects.
+        pd_opt = sys.modules.get("pandas", None)
+        if pd_opt and isinstance(value, (pd_opt.Series, pd_opt.Categorical)):
+            from .Utils.pandas_utils import pandas_series_to_riptable
+
+            value = pandas_series_to_riptable(value)
 
         # if not an ndarray, convert value into one.
         if not isinstance(value, np.ndarray):
@@ -622,22 +632,13 @@ class Dataset(Struct):
     # ------------------------------------------------------------
     def _init_from_pandas_df(self, df, unicode=False):
         """
-        Pulls data from pandas dataframes. Uses get attribute, so does not need to import pandas.
+        Columns of a pandas DataFrame, as Series.
+
+        They are left as Series for _possibly_convert to convert: taking
+        ``.values`` here would lose the dtype (str, nullable integer,
+        timezone, resolution) and the categorical schema in the attrs.
         """
-        df_dict = {}
-        for k in df.columns:
-            col = df[k]
-            # categoricals will be preserved in _possibly_convert
-            if hasattr(col, "cat"):
-                pass
-            # series column (added with underlying array)
-            elif hasattr(col, "values"):
-                col = col.values
-            else:
-                raise TypeError(f"Cannot initialize column of type {type(col)}")
-            # col = self._possibly_convert(k, col, unicode=unicode)
-            df_dict[k] = col
-        return df_dict
+        return {k: df.iloc[:, i] for i, k in enumerate(df.columns)}
 
     # ------------------------------------------------------------
     def _init_from_dict(self, dictionary, unicode=False):
@@ -3139,8 +3140,12 @@ class Dataset(Struct):
     def to_pandas(self, unicode: bool = True, use_nullable: bool = True) -> "pd.DataFrame":
         """
         Create a pandas DataFrame from this riptable.Dataset.
-        Will attempt to preserve single-key categoricals, otherwise will appear as
-        an index array. Any byte strings will be converted to unicode unless unicode=False.
+
+        Every categorical mode becomes a native ``pandas.Categorical``: labels
+        for a dictionary or ``IntEnum`` mapping, tuples for a multi-key,
+        timestamps for a ``DateTimeNano``, and missing values for filtered
+        rows. Any byte strings will be converted to unicode unless
+        unicode=False.
 
         Parameters
         ----------
@@ -3155,29 +3160,32 @@ class Dataset(Struct):
 
         Raises
         ------
-        NotImplementedError
-            If a ``CategoryMode`` is not handled for a given column.
+        ValueError
+            If a categorical has duplicate categories, a null single-key
+            category, or codes outside its categories. Pandas categories must
+            be unique and non-null, so there is nothing to convert them to.
 
         Notes
         -----
-        As of Pandas v1.1.0 ``pandas.Categorical`` does not handle riptable ``CategoryMode``s for ``Dictionary``,
-        ``MultiKey``, nor ``IntEnum``. Converting a Categorical of these category modes will result in loss of information
-        and emit a warning. Although the column values will be respected, the underlying category codes will be remapped
-        as a single key categorical.
+        Pandas has one categorical concept where riptable has several, so the
+        categorical schema -- mode, base index, code dtype, categories or
+        mapping, invalid category and flags, never the rows -- is stored in
+        ``df.attrs["riptable"]``. That is what lets
+        :meth:`Dataset.from_pandas` give back the categorical it was handed,
+        after filtering, sorting, renaming or reordering categories in
+        pandas. ``attrs`` survives most pandas operations, pickle, parquet
+        and feather, but not CSV; without it a categorical still converts, as
+        the plain pandas categorical it is. Drop it with
+        ``df.attrs.pop("riptable")`` if the copy of the categories is not
+        wanted.
 
         See Also
         --------
         riptable.Dataset.from_pandas
         """
-        import pandas as pd
-        from .Utils.pandas_utils import fastarray_to_pandas_series
+        from .Utils.pandas_utils import dataset_to_pandas
 
-        return pd.DataFrame(
-            {
-                key: fastarray_to_pandas_series(col, use_nullable=use_nullable, unicode=unicode)
-                for key, col in self.items()
-            }
-        )
+        return dataset_to_pandas(self, unicode=unicode, use_nullable=use_nullable)
 
     def as_pandas_df(self):
         """
@@ -3207,13 +3215,16 @@ class Dataset(Struct):
     def from_pandas(cls, df: "pd.DataFrame", tz: str = "UTC", preserve_index: Optional[bool] = False) -> Self:
         """
         Creates a riptable Dataset from a pandas DataFrame. Pandas categoricals
-        and datetime arrays are converted to their riptable counterparts.
-        Any timezone-unaware datetime arrays (or those using a timezone not
-        recognized by riptable) are localized to the timezone specified by the
-        tz parameter.
+        and datetime arrays are converted to their riptable counterparts, at
+        whatever resolution pandas holds them in -- pandas 3 no longer forces
+        nanoseconds. A DataFrame made by :meth:`Dataset.to_pandas` carries its
+        categorical schema in ``df.attrs["riptable"]``, so its categoricals
+        come back in the mode, base index and code dtype they left in, with
+        the rows read from the DataFrame itself.
 
-        Recognized pandas timezones:
-            UTC, GMT, US/Eastern, and Europe/Dublin
+        Timezone-unaware datetimes are taken as UTC and displayed in the
+        timezone named by ``tz``, as are timezones riptable does not know.
+        See ``rt.TimeZone.valid_timezones``.
 
         Parameters
         ----------
@@ -3234,7 +3245,7 @@ class Dataset(Struct):
         Dataset.to_pandas
         """
         import pandas as pd
-        from .Utils.pandas_utils import pandas_series_to_riptable
+        from .Utils.pandas_utils import dataset_from_pandas
 
         if preserve_index is None:
             index = df.index
@@ -3244,11 +3255,7 @@ class Dataset(Struct):
             preserve_index = not has_default_index
         if preserve_index:
             df = df.reset_index()
-        data = {}
-        for key, col in df.items():
-            data[key] = pandas_series_to_riptable(col, tz=tz)
-
-        return cls(data)
+        return cls(dataset_from_pandas(df, tz=tz))
 
     @staticmethod
     def from_arrow(
@@ -7242,7 +7249,7 @@ class Dataset(Struct):
 
         See Also
         --------
-        numpy.core.records.array
+        numpy.rec.array
         """
         # TODO: optionally? expand categoricals
 
@@ -7263,7 +7270,7 @@ class Dataset(Struct):
         vals = self.values()
         formats = [to_dtype(obj) for obj in vals]
         names = self.keys()
-        ra = np.core.records.fromarrays(list(vals), formats=formats, names=names)
+        ra = np.rec.fromarrays(list(vals), formats=formats, names=names)
         return ra
 
     # -------------------------------------------------------------------

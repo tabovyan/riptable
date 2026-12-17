@@ -81,7 +81,7 @@ def create_test_dataset(
         # This includes some value(s) not in the dictionary and not all values in the dictionary are used here.
         cat_values = [36, 36, 344, 840, 840, 372, 840, 372, 840, 124, 840, 124, 36, 484]
         # calculate cat length
-        tile_num = np.math.ceil(rowcount / len(cat_values))
+        tile_num = np.ceil(rowcount / len(cat_values))
         cat_values = np.tile(cat_values, tile_num)[:rowcount]
         test_ds.country = Categorical(cat_values, categories=category_dict)
 

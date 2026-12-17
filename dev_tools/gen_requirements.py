@@ -19,7 +19,7 @@ def is_python(major: int, minor: int) -> bool:
 
 
 _BENCHMARK_REQ = "benchmark>=1.7,<1.8"
-_NUMPY_REQ = "numpy>=1.23"
+_NUMPY_REQ = "numpy>=1.26,<2"  # see pyproject.toml
 _TBB_VER = "==2021.6.*"
 _TBB_REQ = "tbb" + _TBB_VER
 _TBB_DEVEL_REQ = "tbb-devel" + _TBB_VER
@@ -68,7 +68,7 @@ runtime_reqs = [
     "ansi2html>=1.5.2",
     "numba>=0.56.2",
     _NUMPY_REQ,
-    "pandas>=1.0,<3.0",
+    "pandas>=3.0,<4.0",
     "python-dateutil",
     _TBB_REQ,
     "typing-extensions>=4.9.0",

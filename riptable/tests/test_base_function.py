@@ -278,7 +278,7 @@ class TestArange:
                 (1, 3),
                 dict(like=rt.FA([])),
                 id="start,stop,like=FA",
-                marks=pytest.mark.xfail(strict=True, reason="#310"),
+                marks=pytest.mark.xfail(parse_version(np.__version__) < parse_version("2"), strict=True, reason="#310"),
             ),
             pytest.param((1, 3), dict(like=np.array([]), dtype=np.uint64), id="start,stop,like=np,dtypeU"),
             pytest.param((9,), dict(stop=11), id="start,kw_stop"),

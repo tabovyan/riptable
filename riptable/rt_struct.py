@@ -33,6 +33,7 @@ import riptide_cpp as rc
 from .rt_display import DisplayDetect, DisplayString, DisplayTable
 from .rt_enum import (
     DS_DISPLAY_TYPES,
+    DTYPE_BY_NUM,
     INVALID_FILE_CHARS,
     CategoryMode,
     ColHeader,
@@ -1378,7 +1379,7 @@ class Struct:
         """
         info_str = ["scalar"]
         typename = scalar_tup[1]
-        typename = str(np.sctypeDict[typename].__name__)
+        typename = DTYPE_BY_NUM[typename].name
         itemsize = str(scalar_tup[3])
 
         info_str.append(typename)
@@ -1399,7 +1400,7 @@ class Struct:
         info_str = []
         info_str.append("FA")
         info_str.append(str(shape))
-        info_str.append(str(np.sctypeDict[typenum].__name__))
+        info_str.append(DTYPE_BY_NUM[typenum].name)
         info_str.append("i" + str(itemsize))
         return info_str
 

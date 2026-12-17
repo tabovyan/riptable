@@ -4,13 +4,18 @@ description = "Python Package for riptable studies framework"
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "RTOS Holdings", email = "rtosholdings-bot@sig.com" }]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dynamic = ["version"]
 dependencies = [
     "ansi2html >=1.5.2",
     "numba >=0.56.2",
-    "numpy >=1.23",
-    "pandas >=1.0,<3.0",
+    # Pandas 3 needs numpy >=1.26. Riptable itself works on numpy 2 and
+    # pandas 3.1, but the released riptide_cpp 1.19 binary was built
+    # against numpy <1.27 and will not import on numpy 2, so the resolver
+    # lands on pandas 3.0 until riptide_cpp is rebuilt. Dropping the cap
+    # is all that is needed then.
+    "numpy >=1.26,<2",
+    "pandas >=3.0,<4.0",
     "python-dateutil",
     "riptide_cpp >=1.19.0,<2",
     "typing-extensions >=4.9.0",
@@ -18,7 +23,6 @@ dependencies = [
 classifiers = [
     "Development Status :: 4 - Beta",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "License :: OSI Approved :: BSD License",
@@ -55,7 +59,7 @@ include = ["riptable*"]
 [tool.black]
 line-length = 120
 skip-string-normalization = true
-target-version = ["py39", "py310", "py311"]
+target-version = ["py311", "py312"]
 include = '\.pyi?$'
 exclude = '''
 /(
@@ -87,7 +91,6 @@ filterwarnings = [
     "error:FutureWarning",
     # FastArray converts all scalars into 1-dim arrays; big change required
     "ignore:Conversion of an array with ndim > 0 to a scalar is deprecated:DeprecationWarning",
-    "ignore:np.find_common_type is deprecated.:DeprecationWarning",
 ]
 
 [tool.pydocstyle]
@@ -129,7 +132,7 @@ exclude_lines = [
 
 # ruff is a Python linter implemented in Rust: https://github.com/charliermarsh/ruff
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 line-length = 120
 
 # Rule categories (or individual rules) to enable.

@@ -8,13 +8,23 @@ import os
 
 os.environ["NUMPY_EXPERIMENTAL_DTYPE_API"] = '1'  # needed for numpy.core._umath_tests in numpy>=1.26
 
+import pickle
+
 import numpy as np
-import numpy.core._operand_flag_tests as opflag_tests
-import numpy.core._rational_tests as _rational_tests
-import numpy.core._umath_tests as umt
 import numpy.linalg._umath_linalg as uml
 import pytest
-from numpy.compat import pickle
+
+try:
+    # NumPy 2 renamed numpy.core to numpy._core.
+    import numpy._core._operand_flag_tests as opflag_tests
+    import numpy._core._rational_tests as _rational_tests
+    import numpy._core._umath_tests as umt
+    from numpy._core import umath as _umath
+except ImportError:
+    import numpy.core._operand_flag_tests as opflag_tests
+    import numpy.core._rational_tests as _rational_tests
+    import numpy.core._umath_tests as umt
+    from numpy.core import umath as _umath
 from numpy.testing import (
     assert_,
     assert_allclose,
@@ -33,7 +43,7 @@ from riptable import FastArray as FA
 #           versions of numpy [1.18, 1.21].
 _numpy_version = tuple(int(x) for x in np.version.version.split("."))
 
-UNARY_UFUNCS = [obj for obj in np.core.umath.__dict__.values() if isinstance(obj, np.ufunc)]
+UNARY_UFUNCS = [obj for obj in _umath.__dict__.values() if isinstance(obj, np.ufunc)]
 UNARY_OBJECT_UFUNCS = [uf for uf in UNARY_UFUNCS if "O->O" in uf.types]
 
 
@@ -199,7 +209,7 @@ class TestUfuncGenericLoops(object):
                 try:
                     return super().__getattr__(attr)
                 except AttributeError:
-                    return lambda: getattr(np.core.umath, attr)(val)
+                    return lambda: getattr(_umath, attr)(val)
 
         num_arr = np.array([val], dtype=np.float64)
         obj_arr = np.array([MyFloat(val)], dtype="O")
@@ -227,7 +237,11 @@ class TestUfunc(object):
 
     def test_pickle_withstring(self):
         astring = b"cnumpy.core\n_ufunc_reconstruct\np0\n" b"(S'numpy.core.umath'\np1\nS'cos'\np2\ntp3\nRp4\n."
-        assert_(pickle.loads(astring) is np.cos)
+        with warnings.catch_warnings():
+            # NumPy 2 deprecates the numpy.core name this old pickle uses,
+            # which is the point of the test: it must still load.
+            warnings.simplefilter("ignore", DeprecationWarning)
+            assert_(pickle.loads(astring) is np.cos)
 
     # FA ready
     def test_reduceat_shifting_sum(self):
@@ -461,11 +475,17 @@ class TestUfunc(object):
         a = 0.5 * np.arange(3, dtype="f8")
         a = FA(a)
         assert_equal(np.add(a, 0.5), [0.5, 1, 1.5])
-        with pytest.warns(DeprecationWarning):  # deprecated in numpy-1.21
-            assert_equal(np.add(a, 0.5, sig="i", casting="unsafe"), [0, 0, 1])
+        if _numpy_version >= (2,):
+            assert_raises(TypeError, np.add, a, 0.5, sig="i", casting="unsafe")
+        else:
+            with pytest.warns(DeprecationWarning):
+                assert_equal(np.add(a, 0.5, sig="i", casting="unsafe"), [0, 0, 1])
         assert_equal(np.add(a, 0.5, sig="ii->i", casting="unsafe"), [0, 0, 1])
-        with pytest.warns(DeprecationWarning):  # deprecated in numpy-1.21
-            assert_equal(np.add(a, 0.5, sig=("i4",), casting="unsafe"), [0, 0, 1])
+        if _numpy_version >= (2,):
+            assert_raises(TypeError, np.add, a, 0.5, sig=("i4",), casting="unsafe")
+        else:
+            with pytest.warns(DeprecationWarning):
+                assert_equal(np.add(a, 0.5, sig=("i4",), casting="unsafe"), [0, 0, 1])
         assert_equal(np.add(a, 0.5, sig=("i4", "i4", "i4"), casting="unsafe"), [0, 0, 1])
 
         b = np.zeros((3,), dtype="f8")
@@ -473,16 +493,18 @@ class TestUfunc(object):
         np.add(a, 0.5, out=b)
         assert_equal(b, [0.5, 1, 1.5])
         b[:] = 0
-        with pytest.warns(DeprecationWarning):  # deprecated in numpy-1.21
-            np.add(a, 0.5, sig="i", out=b, casting="unsafe")
-        assert_equal(b, [0, 0, 1])
+        if _numpy_version < (2,):
+            with pytest.warns(DeprecationWarning):
+                np.add(a, 0.5, sig="i", out=b, casting="unsafe")
+            assert_equal(b, [0, 0, 1])
         b[:] = 0
         np.add(a, 0.5, sig="ii->i", out=b, casting="unsafe")
         assert_equal(b, [0, 0, 1])
         b[:] = 0
-        with pytest.warns(DeprecationWarning):  # deprecated in numpy-1.21
-            np.add(a, 0.5, sig=("i4",), out=b, casting="unsafe")
-        assert_equal(b, [0, 0, 1])
+        if _numpy_version < (2,):
+            with pytest.warns(DeprecationWarning):
+                np.add(a, 0.5, sig=("i4",), out=b, casting="unsafe")
+            assert_equal(b, [0, 0, 1])
         b[:] = 0
         np.add(a, 0.5, sig=("i4", "i4", "i4"), out=b, casting="unsafe")
         assert_equal(b, [0, 0, 1])
@@ -1345,17 +1367,17 @@ class TestUfunc(object):
     def test_axis_out_of_bounds(self):
         a = np.array([False, False])
         a = FA(a)
-        assert_raises(np.AxisError, a.all, axis=1)
+        assert_raises(np.exceptions.AxisError, a.all, axis=1)
         a = np.array([False, False])
         a = FA(a)
-        assert_raises(np.AxisError, a.all, axis=-2)
+        assert_raises(np.exceptions.AxisError, a.all, axis=-2)
 
         a = np.array([False, False])
         a = FA(a)
-        assert_raises(np.AxisError, a.any, axis=1)
+        assert_raises(np.exceptions.AxisError, a.any, axis=1)
         a = np.array([False, False])
         a = FA(a)
-        assert_raises(np.AxisError, a.any, axis=-2)
+        assert_raises(np.exceptions.AxisError, a.any, axis=-2)
 
     # FA NOT applicable
     @pytest.mark.skip("Not applicable to riptable FastArray.")
@@ -1773,7 +1795,10 @@ class TestUfunc(object):
 
     # FA ready
     def test_struct_ufunc(self):
-        import numpy.core._struct_ufunc_tests as struct_ufunc
+        try:
+            import numpy._core._struct_ufunc_tests as struct_ufunc
+        except ImportError:
+            import numpy.core._struct_ufunc_tests as struct_ufunc
 
         a = np.array([(1, 2, 3)], dtype="u8,u8,u8")
         a = FA(a)
@@ -2116,9 +2141,7 @@ class TestUfunc(object):
             np.hypot,
             np.logaddexp,
             np.logaddexp2,
-            np.logical_and,
-            np.logical_or,
-            np.logical_xor,
+            # np.logical_and/or/xor: NumPy 2 defines them for strings.
             np.maximum,
             np.minimum,
             np.mod,
@@ -2179,7 +2202,7 @@ class TestUfunc(object):
 
     # FA NOT applicable
     @pytest.mark.skip("Not applicable to riptable.")
-    @pytest.mark.parametrize("nat", [np.datetime64("nat"), np.timedelta64("nat")])
+    @pytest.mark.parametrize("nat", [np.datetime64("nat", "ns"), np.timedelta64("nat", "ns")])
     def test_nat_is_not_finite(self, nat):
         try:
             assert not np.isfinite(nat)
@@ -2188,7 +2211,7 @@ class TestUfunc(object):
 
     # FA NOT applicable
     @pytest.mark.skip("Not applicable to riptable.")
-    @pytest.mark.parametrize("nat", [np.datetime64("nat"), np.timedelta64("nat")])
+    @pytest.mark.parametrize("nat", [np.datetime64("nat", "ns"), np.timedelta64("nat", "ns")])
     def test_nat_is_nan(self, nat):
         try:
             assert np.isnan(nat)
@@ -2197,7 +2220,7 @@ class TestUfunc(object):
 
     # FA NOT applicable
     @pytest.mark.skip("Not applicable to riptable.")
-    @pytest.mark.parametrize("nat", [np.datetime64("nat"), np.timedelta64("nat")])
+    @pytest.mark.parametrize("nat", [np.datetime64("nat", "ns"), np.timedelta64("nat", "ns")])
     def test_nat_is_not_inf(self, nat):
         try:
             assert not np.isinf(nat)
@@ -2217,7 +2240,8 @@ def test_ufunc_types(ufunc):
     """
     for typ in ufunc.types:
         # types is a list of strings like ii->i
-        if "O" in typ or "?" in typ:
+        if "O" in typ or "?" in typ or "M" in typ or "m" in typ:
+            # M/m loops are for the generic unit, deprecated in NumPy 2.
             continue
         inp, out = typ.split("->")
         args = [rt.ones((3, 3), t) for t in inp]

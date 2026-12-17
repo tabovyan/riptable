@@ -21,7 +21,11 @@ from typing import (
 import numpy as np
 import numpy.typing as npt
 import riptide_cpp as rc
-from numpy.core.numeric import ScalarType
+
+try:
+    from numpy._core.numeric import ScalarType
+except ImportError:  # numpy < 2
+    from numpy.core.numeric import ScalarType
 
 from .config import get_global_settings
 from .rt_enum import (
@@ -187,7 +191,7 @@ def _fnanvar(x, filter):
     if length > 1:
         return ret / (length - 1)
     if length == 1:
-        return np.NaN
+        return np.nan
     if length == 0:
         raise ValueError("Tried to take the variance of an empty array.")
 
@@ -236,7 +240,7 @@ def _fvar(x, filter):
     if length > 1:
         return ret / (length - 1)
     if length == 1:
-        return np.NaN
+        return np.nan
     if length == 0:
         raise ValueError("Tried to take the variance of an empty array.")
 
@@ -262,6 +266,33 @@ def FA_FROM_BYTESTRING(bytestring):
 
 
 # --------------------------------------------------------------
+_KIND_ORDER = "buifcSUVOMm"
+
+
+def _find_common_type(array_types, scalar_types):
+    """``np.find_common_type``, removed in NumPy 2.
+
+    A scalar does not up-cast an array of the same kind -- int8 with an int64
+    scalar stays int8, float32 with a float64 scalar stays float32 -- which
+    is what FastArray arithmetic has always done, and what ``np.result_type``
+    on the dtypes would not do.
+    """
+    array_types = [np.dtype(x) for x in array_types]
+    scalar_types = [np.dtype(x) for x in scalar_types]
+    if not array_types:
+        return np.result_type(*scalar_types) if scalar_types else None
+    max_array = np.result_type(*array_types)
+    if not scalar_types:
+        return max_array
+    max_scalar = np.result_type(*scalar_types)
+    try:
+        if _KIND_ORDER.index(max_scalar.kind) > _KIND_ORDER.index(max_array.kind):
+            return np.result_type(max_array, max_scalar)
+    except ValueError:
+        return None
+    return max_array
+
+
 def logical_find_common_type(arraytypes, scalartypes, scalarval):
     """
     assumes one scalar and one array
@@ -290,7 +321,7 @@ def logical_find_common_type(arraytypes, scalartypes, scalarval):
         # go by numpy upscale rules
         # NOTE: should consider allowing integer ^ True -- or changing a bool scalar to an int
         # print("punting not integer scalar", scalar)
-        return np.find_common_type(arraytypes, scalartypes)
+        return _find_common_type(arraytypes, scalartypes)
 
     unsigned = False
     isinteger = False
@@ -313,7 +344,7 @@ def logical_find_common_type(arraytypes, scalartypes, scalarval):
         # go by numpy upscale rules
         # NOTE: should consider allowing integer ^ True -- or changing a bool scalar to an int
         # print("punting not integer array", array)
-        return np.find_common_type(arraytypes, scalartypes)
+        return _find_common_type(arraytypes, scalartypes)
 
     final = None
 
@@ -1293,6 +1324,11 @@ class FastArray(np.ndarray):
                 if not is_unsupported:
                     if rc.SetItem(self, fld, newvalue):
                         return
+            if np.isscalar(fld) and newvalue.size == 1:
+                # NumPy 2 will not take a 1-element array as a scalar, and the
+                # converted value is the one that knows about invalids (a NaN
+                # assigned to an integer array, say).
+                newvalue = newvalue.reshape(-1)[0]
             try:
                 np.ndarray.__setitem__(self, fld, newvalue)
             except Exception:
@@ -2392,7 +2428,6 @@ class FastArray(np.ndarray):
     @staticmethod
     @_ArrayFunctionHelper.register_array_function(np.round)
     @_ArrayFunctionHelper.register_array_function(np.around)
-    @_ArrayFunctionHelper.register_array_function(np.round_)  # N.B, round_ is an alias for around
     def _round_(a, decimals=None, out=None):
         # TODO handle `decimal` and `out` arguments
         # If callers decide to use this FastArray staticmethod outside the scope of array function protocol
@@ -3151,7 +3186,7 @@ class FastArray(np.ndarray):
             raise ValueError("Filter and input not the same length.")
 
         if not self.iscomputable():
-            return np.NaN
+            return np.nan
 
         if dtype is not None:
             return dtype(myFunc(self, filter))
@@ -4936,7 +4971,7 @@ class FastArray(np.ndarray):
                                                 array_types, scalar_types, scalar_val
                                             )
                                         else:
-                                            final_dtype = np.find_common_type(array_types, scalar_types)
+                                            final_dtype = _find_common_type(array_types, scalar_types)
 
                             # if we are adding two strings or unicode, special case
                             # if we think the final dtype is an object, check if this is really two strings
@@ -5484,7 +5519,8 @@ class FastArray(np.ndarray):
         func : function
         convert_dtype : boolean, default True
             Try to find better dtype for elementwise function results. If
-            False, leave as dtype=object
+            False, leave as dtype=object. Pandas 3 removed this keyword from
+            ``Series.apply``, so it is honoured here instead.
         args : tuple
             Positional arguments to pass to function in addition to the value
         Additional keyword arguments will be passed as keywords to the function
@@ -5565,9 +5601,11 @@ class FastArray(np.ndarray):
         """
         import pandas as pd
 
-        series = pd.Series(self)
-        result = series.apply(func, convert_dtype=convert_dtype, args=args, **kwds)
-        return result.values
+        series = pd.Series(np.asarray(self))
+        result = series.apply(func, args=args, **kwds)
+        if not convert_dtype and isinstance(result, pd.Series):
+            result = result.astype(object)
+        return result.values if isinstance(result, (pd.Series, pd.DataFrame)) else result
 
     # -----------------------------------------------------------
     @cached_weakref_property

@@ -57,7 +57,14 @@ class TestRTNumpy:
         assert_array_equal(rt.where(f, 0, y), np.where(f, 0, y))
         assert_array_equal(rt.where(f, -5, y), np.where(f, -5, y))
         assert_array_equal(rt.where(f, 0.0, y), np.where(f, 0.0, y))
-        assert_array_equal(rt.where(f, 10**50, y), np.where(f, 10**50, y))
+        if int(np.__version__.split(".")[0]) >= 2:
+            # NumPy 2 no longer promotes an out-of-range Python int to float.
+            with pytest.raises(OverflowError):
+                np.where(f, 10**50, y)
+            with pytest.raises(OverflowError):
+                rt.where(f, 10**50, y)
+        else:
+            assert_array_equal(rt.where(f, 10**50, y), np.where(f, 10**50, y))
 
         # test invalid
         assert_array_equal(rt.where(f, 255, 0), rt.FA([0, 255, 255, 0], dtype=rt.uint8))

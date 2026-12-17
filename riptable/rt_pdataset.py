@@ -548,7 +548,7 @@ class PDataset(Dataset):
 
             # right justify numbers
             rownumbers = rownumbers.astype("S")
-            rownumbers = np.chararray.rjust(rownumbers, width)
+            rownumbers = np.char.rjust(rownumbers, width)
 
             # column header
             header = "partition + #"

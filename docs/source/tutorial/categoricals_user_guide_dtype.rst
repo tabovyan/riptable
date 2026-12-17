@@ -140,7 +140,7 @@ indices::
 
     >>> import pandas as pd
     >>> pdc = pd.Categorical(str_fa)
-    >>> pdc._codes
+    >>> pdc.codes
     array([2, 4, 4, 3, 2, 1, 3, 2, 0, 1, 3, 4, 2, 0, 4, 3, 1, 0, 1, 2, 3, 1,
            4, 2, 2, 3, 4, 2, 0, 2], dtype=int8)
     >>> c = rt.Categorical(pdc)

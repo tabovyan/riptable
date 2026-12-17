@@ -1019,9 +1019,7 @@ class FastArray_Test(unittest.TestCase):
             np.hypot,
             np.logaddexp,
             np.logaddexp2,
-            np.logical_and,
-            np.logical_or,
-            np.logical_xor,
+            # np.logical_and/or/xor: NumPy 2 defines them for strings.
             np.maximum,
             np.minimum,
             np.mod,

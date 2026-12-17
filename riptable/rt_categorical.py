@@ -142,7 +142,7 @@ def categorical_convert(v: "pd.Categorical", base_index: int = 0) -> Tuple[FastA
 
     Examples
     --------
-    >>> p=pd.Categorical(['a','b','b','a','a','c','b','c','a','a'], categories=['a','b'])
+    >>> p=pd.Categorical.from_codes([0,1,1,0,0,-1,1,-1,0,0], categories=['a','b'])
     >>> test=Categorical(p)
 
     from a cut
@@ -153,14 +153,22 @@ def categorical_convert(v: "pd.Categorical", base_index: int = 0) -> Tuple[FastA
     >>> test=Categorical(p)
     Categorical([(0, 3], (0, 3], (0, 3], (3, 6], (3, 6], (3, 6], (6, 7], nan, nan, nan])
     """
-    int_array = FastArray(v._codes)
-    string_array = make_string_array(v.categories._values)
+    import pandas as pd
+
+    from .Utils.pandas_utils import _array_from_pandas_index
+
+    # Public pandas API only: in pandas 3 the categories of a string
+    # categorical are a str-dtype array, not an ndarray of objects.
+    int_array = FastArray(np.array(v.codes))
+    string_array = _array_from_pandas_index(v.categories, unicode=False, tz="UTC", pd=pd)
 
     # invalid indices will be converted to zero invalid
     # this will always get hit
     if base_index != 0:
         return int_array + base_index, string_array
 
+    if len(int_array) == 0:
+        return int_array, string_array
     minval = np.min(int_array)
 
     if minval < -1:
@@ -792,7 +800,7 @@ class Categories:
         """
         if self.issinglekey:
             # TODO: Simplify to use np.isscalar().
-            if isinstance(fld, (str, bytes, int, np.integer, float, np.float_)):
+            if isinstance(fld, (str, bytes, int, np.integer, float, np.floating)):
                 fld = [fld]
             string_matches = []
             for s in fld:
@@ -1545,10 +1553,10 @@ class Categorical(GroupByOps, FastArray):
     invalid value:
 
     >>> import pandas as pd
-    >>> pdc = pd.Categorical(["a", "a", "z", "b", "c"], ["c", "b", "a"])
+    >>> pdc = pd.Categorical.from_codes([2, 2, -1, 1, 0], categories=["c", "b", "a"])
     >>> pdc
     ['a', 'a', NaN, 'b', 'c']
-    Categories (3, object): ['c', 'b', 'a']
+    Categories (3, str): ['c', 'b', 'a']
     >>> rt.Categorical(pdc)
     Categorical([a, a, Filtered, b, c]) Length: 5
       FastArray([3, 3, 0, 2, 1], dtype=int8) Base Index: 1
@@ -1826,33 +1834,34 @@ class Categorical(GroupByOps, FastArray):
                 grouping = Grouping.newclassfrominstance(index, _from_categorical)
                 categories = Categories.from_grouping(grouping, invalid_category=invalid_category)
 
-        # from pandas categorical, faster track
-        elif pd_opt and isinstance(values, pd_opt.Categorical) and hasattr(values, "_codes"):
-            if base_index != 1:
-                raise ValueError(f"To preserve invalids, pandas categoricals must be 1-based.")
+        # From a pandas categorical, or a Series holding one. A Series may
+        # carry the schema Dataset.to_pandas() left in its attrs, in which
+        # case it comes back as the categorical it was; explicit keywords
+        # mean the caller wants a plain conversion instead.
+        elif pd_opt and (
+            isinstance(values, pd_opt.Categorical)
+            or (isinstance(values, pd_opt.Series) and isinstance(values.dtype, pd_opt.CategoricalDtype))
+        ):
+            from .Utils.pandas_utils import categorical_from_pandas, pandas_series_to_riptable
 
-            # pandas invalid -1 turns into riptable invalid 0
-            # just like regular int + categories, never change the order of pandas categories
-            categories = values.categories.values
-            if dtype is None:
-                newdt = int_dtype_from_len(len(categories))
-                index = np.add(values._codes, 1, dtype=newdt)
-            else:
-                index = values._codes + 1
-
-            ordered = values.ordered
-
-            grouping = Grouping(
-                index,
-                categories=categories,
-                filter=filter,
-                sort_display=_sort_gb,
-                ordered=ordered,
-                categorical=True,
-                dtype=dtype,
-                unicode=unicode,
+            overrides = (
+                categories is not None
+                or dtype is not None
+                or filter is not None
+                or invalid_category is not None
+                or arg_base_index is not None
+                or _sort_gb
             )
-            return cls(grouping, invalid=invalid_category)
+            if isinstance(values, pd_opt.Series) and not overrides:
+                return pandas_series_to_riptable(values, unicode=unicode)
+            if base_index != 1:
+                raise ValueError("To preserve invalids, pandas categoricals must be 1-based.")
+            pd_cat = values.array if isinstance(values, pd_opt.Series) else values
+            # Pandas -1 becomes the filtered bin, and the order of the
+            # pandas categories is never changed.
+            return categorical_from_pandas(
+                pd_cat, unicode=unicode, dtype=dtype, invalid=invalid_category, filter=filter, sort_gb=_sort_gb
+            )
 
         # all branches above will be ready for final construction
         else:

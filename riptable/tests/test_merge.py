@@ -785,9 +785,9 @@ _merge_column_compat_rules_cases = [
     ),
     pytest.param(
         rt.FastArray(["AAPL", "AMZN", "FB", "GOOG", "IBM", "AAPL", "IBM", "AMZN", "AAPL", "FB"]).astype(
-            np.unicode_
+            np.str_
         ),  # dtype='<U4'
-        rt.FastArray(["T", "AA", "FB", "F", "KO", "FB", "FB", "KO"]).astype(np.unicode_),  # dtype='<U2'
+        rt.FastArray(["T", "AA", "FB", "F", "KO", "FB", "FB", "KO"]).astype(np.str_),  # dtype='<U2'
         True,
         False,
         id="<U4__<U2",
@@ -995,11 +995,14 @@ _merge_column_compat_rules_cases = [
 
 @pytest.mark.parametrize(
     "left_keycols,right_keycols,is_allowed,is_hard_error",
-    itertools.chain.from_iterable(
-        [
-            _create_merge_column_compat_rules_integer_cases(10, 8),
-            _merge_column_compat_rules_cases,
-        ]
+    # pytest 9 no longer accepts an iterator of parameters.
+    list(
+        itertools.chain.from_iterable(
+            [
+                _create_merge_column_compat_rules_integer_cases(10, 8),
+                _merge_column_compat_rules_cases,
+            ]
+        )
     ),
 )
 def test_merge_columns_compat_rules(left_keycols, right_keycols, is_allowed, is_hard_error):

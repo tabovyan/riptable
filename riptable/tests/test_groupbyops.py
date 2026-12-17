@@ -236,7 +236,12 @@ class GroupByOps_Test(unittest.TestCase):
                 self.assertTrue(bool(np.all(d[colname] == idx)))
 
 
-def quantile_params_generator(dtypes, max_N, windowed, with_cats, with_nans, with_infs, seed, scrunity_level=1):
+def quantile_params_generator(*args, **kwargs):
+    # pytest 9 no longer accepts a generator of parameters.
+    return list(_quantile_params(*args, **kwargs))
+
+
+def _quantile_params(dtypes, max_N, windowed, with_cats, with_nans, with_infs, seed, scrunity_level=1):
     rng = default_rng(seed)
 
     for dtype in dtypes:
@@ -1226,7 +1231,7 @@ limit = {limit}"""
 
     @pytest.mark.parametrize(
         "N, N_cat, nan_fraction, types, limit, fill_val",
-        fills_params_generator(),
+        list(fills_params_generator()),
     )
     def test_groupbyops_fills(self, N, N_cat, nan_fraction, types, limit, fill_val):
         this_seed = N * N_cat * int(nan_fraction * 1000) % 10_000
